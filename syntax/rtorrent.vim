@@ -209,17 +209,25 @@ syn keyword rtorrentCommandBuiltin
       \ lua.execute lua.execute.str
       \ method.insert method.insert.value method.insert.bool method.insert.simple method.insert.list
       \ method.erase method.redirect method.get method.set method.has_key method.set_key method.list_keys
-      \ log.open log.execute
+      \ log.open_file log.open_file.flush log.open_gz_file log.open_file_pid log.open_gz_file_pid log.append_file log.append_file.flush log.append_gz_file
+      \ log.close log.add_output log.execute log.rpc
       \ view.add view.filter view.filter_on view.sort view.sort_new view.sort_current
-      \ schedule
+      \ schedule schedule.remove
       \ execute
       \ execute.throw execute.throw.bg execute.nothrow execute.nothrow.bg
       \ execute.raw execute.raw.bg execute.raw_nothrow execute.raw_nothrow.bg
       \ execute.capture execute.capture_nothrow
       \ execute.system execute.system.nothrow
       \ execute.system.capture execute.system.capture_nothrow
-      \ system.has system.pid system.cwd system.hostname system.env.default system.env system.time
+      \ system.has system.pid system.cwd system.cwd.set system.hostname system.env.default system.env system.time system.time_seconds system.time_usecs
       \ convert.date convert.time convert.time_delta convert.elapsed_time
+      \ file.append group.insert
+      \ elapsed.less elapsed.greater
+      \ math.add math.sub math.mul math.div math.mod math.min math.max math.cnt math.avg math.med
+      \ d.multicall2 d.multicall.filtered
+      \ f.multicall p.multicall t.multicall p.call_target
+      \ d.custom d.custom_throw d.custom.set d.custom.if_z d.custom.keys d.custom.items
+      \ session.name session.path session.path.set session.use_lock session.save session.on_completion
       \ contained containedin=rtorrentCommandName
 "}}}
 
