@@ -4,40 +4,42 @@
 
 # 1. Atomic Items
 
-print = (cat, yes, no, (disable), fob)
-
-method.insert = foo, \
-  simple|const|private|multi, \
-  ((foobar))
-method.insert = "foo,bar", simple|const|private|multi, ((foobar))
-
-pr = (method.insert, foo, simple|const|private|multi)
-
-print = 1234M, (cat, 123, 12K, 10G)
-
+print = (cat, yes, no, (disable))
 print = 1, 2, 3, 5, 420, -2, -5.5, -10.4
-
+print = (cat, 1234M, 123, 12K, 10G)
 print = ^G, ^A
 # dd:hh:mm:ss
 print = 00:00, 12:12:60, 01:15:45:50
 
-# 2. Parentheses  etc.
+method.insert = types, simple|const|private|multi, ((print))
+method.insert = types_multiline, \
+  simple|const|private|multi, \
+  ((foobar))
+method.insert = "types_quoted", simple|const|private|multi, ((foobar))
 
-funlist = {(ouch, ok, {(yeah!, {( third, {( fourth, {(and, fifth )} )} )} )} )}
+# 2. String literals
+
+print = "s: \".b.eceuh \\\" third level (\\\\\\\\) \\\" ... \"  ..."
+
+print = "e: \f . \"\x \\\y \" . \"\\\" \1 \\\2 \\\\\\\3 \\\"\""
+
+print = "n: \\", "\\\\", "\\\\\\"
+print = "n: \"_\" . \\\"_\" . \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
+
+# 3. Parentheses etc.
+
+bracket = {aaaa, {baaa, {caaaa, {daaa, e} } } }
 
 parens  = (abc, (bcd, (ccd, (def, (efg, )))))
 
 dparens = ((ab, ((EU, ((CU, ((DE, ((EU, ((EF, ((XV, ((xyz)) )) )) )) )) )) )) ))
 
-bracket = {aaaa, {baaa, {caaaa, {daaa, e} } } }
-
-branch  = "cat = \".b.eceuh \\\" third level (\\\\\\\\) \\\" ... \"  ..."
-
-# Using the {(...)} construct:
+funlist = {(ouch, ok, {(yeah, {(third, {(fourth, {(and, fifth)} )} )} )} )}
 
 method.set_key = event.download.erased, rm_files, \
     {(branch, ((d.custom, incomplete)), ((execute, rm, -rf, --, (d.base_path) )) )}
 
+# 4. Method-specific
 
 network.receive_buffer.size.set = 4M
 method.insert = pyro.log_rotate, multi|rlookup|static, "$foo="
@@ -47,14 +49,11 @@ pyro.bind_key = no_quit, ^q, "noq"
 
 schedule = pyro_daily_log_rotate, 01:05:00, 24:00:00, ((pyro.log_rotate))
 
-schedule = prune,\
-    01:20:00, \
-  24:00:00, \
+schedule = prune, 01:20:00, 24:00:00, \
   ((execute.nothrow, sh, -c, \
     ((pmb._logfile_find_cmd, (log.gz), ((pyro.log_retention.days)), rm))\
     ((fobar, ((\
-    ))))\
-  ))
+    ))))))
 
 method.insert.simple = import, ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
 method.insert.simple = import, \
@@ -69,7 +68,7 @@ method.insert = bar, simple|private, \
             \" -mtime +\", (argument.1),\
             \" -exec nice \", (argument.2), \" '{}' ';'\""
 
-branch = (foobar), false = , ((view.sort_current, "active", "greater=d.up.rate="))
+branch = (foobar), false=, ((view.sort_current, "active", "greater=d.up.rate="))
 
 schedule = filt, 12, 20, ((do, \
     ((view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}")), \
@@ -77,7 +76,7 @@ schedule = filt, 12, 20, ((do, \
     ))
 
 method.insert = os.path.readable, simple, "string.equals = 0, \
-  (execute.capture_system, \"set +e; test -r \\\"$1\\\"; echo $?\", (argument.0))"
+  (execute.system.capture, \"set +e; test -r \\\"$1\\\"; echo $?\", (argument.0))"
 
 schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, (( ((1000M)) )) ))
 
@@ -86,8 +85,8 @@ method.set_key = ui.column.render, "135:1:✰ ",\
 
 method.insert = foobar
 method.insert = foobar, string
-method.insert = foobar, string|simple
-method.insert = "foo,baz", string, ((if,))
+method.insert = foobar, string | simple
+method.insert = "foo.baz", string, ((if,))
 method.insert = xxx, string, "branch=(pyro.extended), ((log.messages))"
 
 view.filter = indemand, ((d.is_open))
@@ -104,12 +103,19 @@ branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")),
             ui.column.show=922, ui.column.hide=922"\
   ))
 
-foo = asdf, ((do,\
+foo = asdf, ((do, \
     "branch = \"orucoehur\", \
-    aosedu", foobar
+    aosedu", foobar ))
 
-schedule = prune,\
-    01:20:00, \
-  24:00:00, \
-  ((execute.nothrow, sh, -c, \ (pmb._logfile_find_cmd, (log.gz), rm) \
-  ))
+do = \
+  foobar
+
+method.insert = foobar, simple, {(foo), false}
+
+method.insert = foobar, simple, "foobar="
+method.insert = foobar, simple, "branch={(foo), false, d.foo=}, \
+  print="
+
+method.insert = foobar, simple, "branch={false}, print="
+
+print = "branch=foobar"

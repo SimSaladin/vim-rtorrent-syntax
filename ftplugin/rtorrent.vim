@@ -3,6 +3,7 @@
 " Language: rTorrent configuration language ('rtorrent')
 " Original Author: Samuli Thomasson <https://github.com/SimSaladin>
 " ==============================================================================
+scriptencoding utf-8
 
 if exists('b:did_ftplugin')
   finish
@@ -23,7 +24,7 @@ setlocal foldmethod=syntax
 setlocal expandtab
 setlocal shiftwidth=2
 
-let b:undo_ftplugin .= 'setlocal comments< commentstring< iskeyword< foldmethod< expandtab< shiftwidth< |'
+let b:undo_ftplugin .= 'setlocal com< cms< isk< fdm< et< sw<|'
 
 let &cpoptions = s:cpo_save
 unlet s:cpo_save

@@ -1,43 +1,46 @@
 scriptencoding utf-8
 
-function! rtorrent#get_syn_stack(line, col) abort
-  let ln = type(a:line) == 0 ? a:line : line(a:line)
-  let co = type(a:col) == 0 ? a:col : col([ln, a:col])
-  let stack = map(synstack(ln, co), {_, x -> synIDattr(x, 'name')})
-  return filter(stack, {_, x ->
-        \ x =~# '^rtorrent\(Statement\|StringCommand\|[PBF][PD]\?[2-9]\?\)$' })
+function! rtorrent#get_syn_stack(line = '.', col = '.') abort
+  let line = type(a:line) == v:t_number ? a:line : line(a:line)
+  let col = type(a:col) == v:t_number ? a:col :
+        \ a:col ==# '.' ? col(a:col) : col([line, a:col])
+  let stack = map(synstack(line, col), {_, x -> synIDattr(x, 'name')})
+  call filter(stack, {_, x -> x =~# '^rtorrent\%(Statement\|[BP][DF]\?\d*\)$'})
+  return stack
 endfunction
 
 function! rtorrent#indent(line = v:lnum) abort
-  if a:line < 1
+  " Reset to 0 if previous line didn't end with line continuation.
+  if a:line <= 1 || getline(a:line - 1) !~# '\\\s*$'
     return 0
   endif
-  let prev = getline(a:line - 1)
-  if prev !~# '\\\s*$'
-    return 0 " Reset to 0 if previous line didn't end with line continuation.
+
+  let stackEnd = rtorrent#get_syn_stack(a:line - 1, '$')
+
+  " Reset to 0 if we are not in the middle of an RC statement.
+  if empty(stackEnd)
+    return 0
   endif
-  let ind = indent(a:line - 1)
-  let prevSynStack = rtorrent#get_syn_stack(a:line - 1, '$')
-  if get(prevSynStack, 0, '') !=# 'rtorrentStatement'
-    return 0 " Reset to 0 if we are not in the middle of an RC statement.
-  endif
-  if ind == 0
-    " Always increase indent of the first continued line, because the
-    " statement we are continuing began in first column.
+
+  let indent = indent(a:line - 1)
+
+  " Always increase indent of the first continued line, because the
+  " statement we are continuing began in first column.
+  if indent == 0
     return &l:shiftwidth
   endif
-  " Add to indent the previous line nesting difference
-  let synStack0 = rtorrent#get_syn_stack(a:line - 1, 1)
-  let synStackEnd = rtorrent#get_syn_stack(a:line - 1, '$')
-  let diff = synStackEnd->len() - synStack0->len()
-  let ind += diff * &l:shiftwidth
-  " If this line seems to decrease indentation, decrease indentation
-  let cur = getline(a:line)
-  if cur =~# '^\s*[)}]'
-    let synStack0 = rtorrent#get_syn_stack(a:line, 1)
-    let synStackEnd = rtorrent#get_syn_stack(a:line, '$')
-    let diff = synStackEnd->len() - synStack0->len()
-    let ind += diff * &l:shiftwidth
+
+  " Increase indent by the previous line's nesting difference
+  let stack0 = rtorrent#get_syn_stack(a:line - 1, 1)
+  let indent += (stackEnd->len() - stack0->len()) * &l:shiftwidth
+
+  " Add to indent current line's nesting difference, if it seems it would
+  " decrease the indent level
+  if getline(a:line) =~# '^\s*[)}]'
+    let stack0 = rtorrent#get_syn_stack(a:line, 1)
+    let stackEnd = rtorrent#get_syn_stack(a:line, '$')
+    let indent += (stackEnd->len() - stack0->len()) * &l:shiftwidth
   endif
-  return max([&l:shiftwidth, ind])
+
+  return max([&l:shiftwidth, indent])
 endfunction
