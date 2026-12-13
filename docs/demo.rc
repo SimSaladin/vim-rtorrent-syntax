@@ -11,11 +11,20 @@ print = ^G, ^A
 # dd:hh:mm:ss
 print = 00:00, 12:12:60, 01:15:45:50
 
+# TODO should not be octal
+ui.input.size = 2000
+
 method.insert = types, simple|const|private|multi, ((print))
 method.insert = types_multiline, \
   simple|const|private|multi, \
   ((foobar))
 method.insert = "types_quoted", simple|const|private|multi, ((foobar))
+
+pyro.bind_key = x, & ! ~ ], ""
+pyro.bind_key = x,   ^G, ""
+pyro.bind_key = x,  "#", ""
+pyro.bind_key = x,  "{", ""
+pyro.bind_key = x, 2000, ""
 
 # 2. String literals
 
@@ -25,6 +34,8 @@ print = "e: \f . \"\x \\\y \" . \"\\\" \1 \\\2 \\\\\\\3 \\\"\""
 
 print = "n: \\", "\\\\", "\\\\\\"
 print = "n: \"_\" . \\\"_\" . \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
+
+cat = {"\"", "", "\"\\\" \"", "\"\\\" ", ""}
 
 # 3. Parentheses etc.
 
@@ -103,9 +114,9 @@ branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")),
             ui.column.show=922, ui.column.hide=922"\
   ))
 
-foo = asdf, ((do, \
-    "branch = \"orucoehur\", \
-    aosedu", foobar ))
+foo = asdf, ((do, "branch = \"orucoehur=xyz\", \"print=(cat,foobar)\""))
+foo = asdf, ((do, "branch = \"branch = orucoehur=xyz, print=(cat,foobar)\""))
+foo = asdf, ((do, "branch = \"branch = \\\"orucoehur=xyz\\\", ((print, (cat,foobar)))\""))
 
 do = \
   foobar
@@ -119,3 +130,6 @@ method.insert = foobar, simple, "branch={(foo), false, d.foo=}, \
 method.insert = foobar, simple, "branch={false}, print="
 
 print = "branch=foobar"
+
+# string nesting inside shell inside shell
+print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", argument)

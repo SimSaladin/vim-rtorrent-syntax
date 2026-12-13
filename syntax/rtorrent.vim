@@ -16,11 +16,10 @@
 "
 " # Passes the block as a list-wrapped function, preventing argument parsing issues inside the shell command
 " method.set_key = event.download.erased, rm_files, {(branch, ((d.custom, incomplete)), ((execute, rm, -rf, --, (d.base_path) )) )}
-" }}}
+" }}}1
 " ==============================================================================
-scriptencoding utf-8
-
 " INTRO                                                                   {{{1
+scriptencoding utf-8
 if exists('b:current_syntax')
   finish
 endif
@@ -28,7 +27,6 @@ let s:cpo_save = &cpoptions
 set cpoptions&vim
 "}}}1
 " Settings                                                                {{{1
-
 let g:rtorrent_syntax_nested_strings = get(g:, 'rtorrent_syntax_nested_strings', 3)
 let g:rtorrent_syntax_nested_braces  = get(g:, 'rtorrent_syntax_nested_braces',  2) " {...}
 let g:rtorrent_syntax_nested_parens  = get(g:, 'rtorrent_syntax_nested_parens',  5) " (...)
@@ -36,33 +34,46 @@ let g:rtorrent_syntax_nested_dparens = get(g:, 'rtorrent_syntax_nested_dparens',
 let g:rtorrent_syntax_nested_flist   = get(g:, 'rtorrent_syntax_nested_flist',   5) " {(...)}
 
 " Optionally may be set to define rules for additional commands.
-"let g:rtorrent_syntax_commands = {}
+"
+" Example:
+"
+"   let g:rtorrent_syntax_commands['my.command'] = #{
+"         \ args: [
+"         \   #{contains: ['Group1', 'Group2']},
+"         \   #{contains: ['Arg2'], repeats: v:true},
+"         \ ]}
+"
+let g:rtorrent_syntax_commands = get(g:, 'rtorrent_syntax_commands', {})
 
-" Helpers                                                                "{{{1
-
-function! s:mkNestedParens(namebase, type, start, end, args = {}) abort                         "{{{
-  " param @args.limit      number (1)
-  " param @args.contains   string | list[string] | (depth:number -> (list[string] | string))
-  " param @args.matchgroup string | (depth:number -> string)
-  " param @args.options    string | list[string]
+" Helpers                                                                 {{{1
+" Parens & Strings nesting                                                {{{2
+function! s:mkNestedParens(type, args = {}) abort                        "{{{
+  " @param args.start      pattern
+  " @param args.end        pattern
+  " @param args.limit      number (1)
+  " @param args.contains   string | list[string] | (depth:number -> (list[string] | string))
+  " @param args.matchgroup string | (depth:number -> string)
+  " @param args.options    string | list[string]
+  " @param args.namebase   string ('')
   let limit = s:GetAs(a:args, 'limit', 1)
+  let namebase = 'rtorrent' .. s:GetAs(a:args, 'namebase', '') .. a:type
   for depth in range(1, limit)
-    let name = a:namebase .. a:type .. (depth > 1 ? depth : '')
-    let matchgroup = s:GetAs(a:args, 'matchgroup', 'rtorrent' .. a:type .. 'Delim' .. depth, v:t_string, depth)
+    let name = namebase .. (depth > 1 ? depth : '')
+    let matchgroup = s:GetAs(a:args, 'matchgroup', 'rtorrent' .. a:type .. 'Delimiter' .. depth, v:t_string, depth)
     let contains = s:GetAs(a:args, 'contains', [], v:t_list, depth,
-          \ limit > 1 ? {x -> [x, a:namebase .. a:type .. (depth < limit ? depth + 1 : '')]} : v:none)
+          \ limit > 1 ? {x -> [x, namebase .. (depth < limit ? depth + 1 : '')]} : v:none)
     let options = s:GetAs(a:args, 'options', [], v:t_list)
     execute 'syn region' name 'contained keepend extend fold'
           \ join(options, ',')
           \ 'matchgroup=' .. matchgroup
-          \ 'start="' .. a:start .. '"'
-          \ 'end="' .. a:end .. '"'
+          \ 'start="' .. s:GetAs(a:args, 'start', '(') .. '"'
+          \ 'end="' .. s:GetAs(a:args, 'end', ')') .. '"'
           \ 'end="\\\@1<!\_$"'
           \ 'contains=' .. join(contains, ',')
   endfor
 endfunction"}}}
 
-function! s:mkNestedStrings(base, args = {}) abort                                              "{{{
+function! s:mkNestedStrings(base, args = {}) abort                       "{{{
   " @param args.limit      number (1)
   " @param args.matchgroup string | (level:number -> string)
   " @param args.contains   list[string] | (level:number -> list[string])
@@ -70,343 +81,564 @@ function! s:mkNestedStrings(base, args = {}) abort                              
   let limit = s:GetAs(a:args, 'limit', 1)
   for lvl in range(1, limit)
     let group = a:base .. lvl
-    let matchgroup = s:GetAs(a:args, 'matchgroup', a:base .. 'Delim' .. lvl, v:t_string, lvl)
+    let matchgroup = s:GetAs(a:args, 'matchgroup', a:base .. 'Delimiter' .. lvl, v:t_string, lvl)
     let contains   = s:GetAs(a:args, 'contains', [], v:t_list, lvl, lvl < limit ? {x -> [x, a:base..(lvl+1)]} : v:none)
     call s:mkStringRegion(group, lvl, matchgroup, contains, s:GetAs(a:args, 'options', []))
     if matchgroup !=# group
-      execute 'hi def link' matchgroup group
+      execute 'hi def link' matchgroup lvl == 1 ? 'StringDelimiter' : group
     endif
   endfor
 endfunction"}}}
-function! s:mkStringRegion(name, depth, matchgroup = 'NONE', contains = [], options = []) abort "{{{
-  let pat = s:GetStringDelimPat('"', a:depth)
-  execute 'syn region' a:name 'contained keepend extend' join(a:options, ' ')
-        \ 'matchgroup=' .. a:matchgroup
-        \ 'start=+' .. pat .. '+'
-        \ 'end=+' .. pat .. '+'
-        \ 'end=+\\\@1<!\_$+'
-        \ 'contains=' .. join(a:contains, ',')
+
+function! s:mkStringRegion(name, lvl, mgroup, contains, opts) abort      "{{{
+  let region = [a:name, 'contained', 'keepend', 'extend', 'contains=' .. join(a:contains, ',')]
+  let region += a:opts
+  let region += [
+        \ 'matchgroup=' .. a:mgroup,
+        \ 'start=+' .. s:GetStringDelimPat('"', a:lvl) .. '+',
+        \ 'end=+' .. s:GetStringDelimPat('"', a:lvl, a:lvl + 1) .. '+',
+        \]
+  " Alternative end patterns: EOF without line-continuation,
+  " outer string(s) end (no closing delimiter)
+  let region += [ 'matchgroup=NONE', 'end=+\\\@1<!\_$+' ]
+  let region += map(range(2, a:lvl), {_, l -> 'end=+' .. s:GetStringDelimPat('"', l - 1) .. '+me=s-1'})
+  execute 'syn region' join(region, ' ')
 endfunction"}}}
-function! s:GetStringDelimPat(char, depth) abort                                                "{{{
+
+function! s:GetStringDelimPat(char, depth, depth2 = a:depth) abort       "{{{
   let d = a:char
-  let s = '\'
   for _ in range(1, a:depth)
     let d = escape(d, '\' .. a:char)
+  endfor
+  let s = '\'
+  for _ in range(1, a:depth2)
     let s = escape(s, '\')
   endfor
   return '\%(\_^\|\%([^\\]\%(' .. s .. '\)*\)\@<=\)' .. d
 endfunction"}}}
 
-function! s:mkCommands(cmds) abort                                                              "{{{
+function! s:defaultNestedHL(prefix, start, end) abort                    "{{{
+  " Rotate nested delimiter colors
+  for i in range(a:start, max([a:start - 1, a:end]))
+    exe 'hi def link' a:prefix .. i a:prefix .. i % a:start + 1
+  endfor
+endfunction "}}}
+
+" Command specifics                                                       {{{2
+function! s:mkCommands(cmds) abort                                       "{{{
   for [cmd, x] in items(a:cmds)
     let args = type(x) == v:t_list ? x : get(x, 'args', [])
     call s:mkCommandArgs(cmd, args)
   endfor
 endfunction "}}}
-function! s:mkCommandArgs(cmd, args = []) abort                                                 "{{{
-  let group = 'rtorrentCmd_' .. substitute(a:cmd, '\W\+', '_', 'g')
-  let pat = escape(a:cmd, '.')
 
-  " top-level
+function! s:mkCommandArgs(cmd, args = []) abort                          "{{{
+  let pat = escape(a:cmd, '.')
+  let slug = substitute(a:cmd, '\W\+', '_', 'g')
+
+  let group = 'rtorrentCmd_' .. slug
+
+  " top-level, "cmd = ..."
   execute 'syn match rtorrentLhs contained transparent'
         \ '/' .. pat .. '\s*=\%(\s*\\\n\)*' .. '/'
         \ 'contains=rtorrentEq,rtorrentContinue,rtorrentCmdName'
         \ 'containedin=rtorrentStatement'
         \ 'nextgroup=' .. group 'skipwhite'
 
-  " in expression
+  " in expression, "cmd, ..."
   execute 'syn match rtorrentCommand contained transparent'
         \ '/' .. pat .. '\s*,\%(\s*\\\n\)*' .. '/'
         \ 'contains=rtorrentDelimiter,rtorrentContinue,rtorrentCmdName'
         \ 'containedin=@rtorrentParensANY'
         \ 'nextgroup=' .. group 'skipwhite'
 
-  for [i, arg] in items(a:args)
-    call s:mkArg(group, i + 1,
-          \ get(arg, 'contains', []),
-          \ get(arg, 'nextgroup', []),
-          \ get(arg, 'repeat', v:false))
+  for [j, a] in items(a:args)
+    call s:mkArg(group, j + 1,
+          \ map(get(a, 'contains', [])->copy(), {_, v -> substitute(v, '\(StringEval\|StringCommand\)$', '\1' .. 1, 'g')}),
+          \ get(a, 'nextgroup', []),
+          \ get(a, 'repeat', v:false))
+  endfor
+
+  " inside string literal, "cmd = ..."
+  for x in [1, 2, 3]
+    let ng = 'rtorrentCmdS' .. x .. '_' .. slug
+    execute 'syn match rtorrentStringCommand' .. x 'contained transparent'
+          \ '/' .. pat .. '\s*=\%(\s*\\\n\)*' .. '/'
+          \ 'contains=rtorrentEq,rtorrentContinue,rtorrentCmdName'
+          \ 'nextgroup=' .. ng 'skipwhite'
+    for [j, a] in items(a:args)
+      call s:mkArg(ng, j + 1,
+            \ map(get(a, 'contains', [])->copy(), {_, v -> substitute(v, '\(StringEval\|StringCommand\)$', '\1' .. (x + 1), 'g')}),
+            \ get(a, 'nextgroup', []),
+            \ get(a, 'repeat', v:false))
+    endfor
   endfor
 endfunction"}}}
-function! s:mkArg(namebase, pos, contains, nextgroup, repeat = v:false) abort                   "{{{
+
+function! s:mkArg(namebase, pos, contains, ngroup, repeat=v:false) abort "{{{
   let name = a:pos <= 1 ? a:namebase : (a:namebase .. '__' .. a:pos)
   let contains = a:contains + ['@rtorrentParens']
-  let nextgroup = a:repeat ? [name] : a:nextgroup ==# [] ? [a:namebase .. '__' .. (a:pos + 1)] : a:nextgroup
+  let nextgroup = a:repeat ? [name] : a:ngroup ==# [] ? [a:namebase .. '__' .. (a:pos + 1)] : a:ngroup
   execute 'syn region' name 'contained skipwhite keepend transparent'
-        \ 'start="\S"me=s'
+        \ 'start=/\S/me=s-1'
         \ 'matchgroup=rtorrentDelimiter'
         \ 'end=",\%(\s*\\\n\)*"'
         \ 'nextgroup=' .. join(nextgroup, ',')
         \ 'contains=' .. join(contains, ',')
 endfunction"}}}
 
-function! s:GetWith(args, key, def, fargs, map = {x -> x}) abort                                "{{{
-  let V = get(a:args, a:key, a:def)
-  return type(V) == v:t_func ? call(V, a:fargs) : a:map(V)
+" Generic utils                                                           {{{2
+function! s:GetWith(obj, k, def, args, f={x -> x}) abort                 "{{{
+  let V = get(a:obj, a:k, a:def)
+  return type(V) == v:t_func ? call(V, a:args) : a:f(V)
 endfunction "}}}
-function! s:GetAs(args, key, def = v:none, type = v:none, fargs = [], map = v:none) abort       "{{{
-  let fargs = type(a:fargs) == v:t_list ? a:fargs : [a:fargs]
-  if a:type == v:t_string
-    return s:GetWith(a:args, a:key, a:def, fargs)
-  elseif a:type == v:t_list
-    return flatten(s:GetWith(a:args, a:key, a:def, fargs, a:map != v:none ? a:map : {x -> [x]}), 1)
+
+function! s:GetAs(obj, k, def=v:none, t=v:none, args=[], f=v:none) abort "{{{
+  let args = type(a:args) == v:t_list ? a:args : [a:args]
+  if a:t == v:t_list
+    return flatten(s:GetWith(a:obj, a:k, a:def, args, a:f != v:none ? a:f : {x -> [x]}), 1)
   else
-    return s:GetWith(a:args, a:key, a:def, fargs)
+    return s:GetWith(a:obj, a:k, a:def, args)
   endif
 endfunction "}}}
 
-"}}}
 " Comments                                                                {{{1
-
+" Comment:                                                                {{{2
 syn region rtorrentComment start=+\_^\s*#+me=e-1 skip=+\n\s*#+ end=+\_$+ keepend fold
       \ contains=@Spell,rtorrentTodo
-
+" Todo:                                                                   {{{2
 syn keyword rtorrentTodo FIXME NOTE TODO XXX contained
 
-" Literals (not strings)                                                  {{{1
-
-" Any literal except type or string
+" Primitives                                                              {{{1
+" CLUSTER Literal: Any literal except type or string                      {{{2
 syn cluster rtorrentLiteral contains=rtorrentBool,rtorrentNumber,rtorrentSize,rtorrentCtrlChar,rtorrentOctalKey,rtorrentTime,rtorrentInterval
 
-" Number bare without unit suffix: "123", "-300", "1.2346"
+" Number: Number without unit suffix: "123", "-300", "1.2346".            {{{2
 syn match   rtorrentNumber   "-\?\<\d\+\%([.]\d\+\)\?\>"  contained
 
-" Size or rate with a unit suffix. "120K", "12534M"
+" Size: Size or rate with a unit suffix. "120K", "12534M".                {{{2
 syn match   rtorrentSize     "\c\<\d\+[KMG]\?\>"          contained contains=rtorrentUnit
 syn match   rtorrentUnit     "\a\+"                       contained
 
-" Control character (e.g. Ctrl+KEY): "^Q", "^A"
+" StringKey: See: CAKey                                                   {{{2
+" TODO: missing: ["(),\{}]
+syn match   rtorrentStringKey +[|!*+~\x23-\x27\x2D-x5B\x5D-\x7A]+ contained
+syn region  rtorrentStringKey matchgroup=rtorrentString2 start=+"+ skip=+\\"+ end=+"+ contained oneline
+
+" CtrlChar: Control character (e.g. Ctrl+KEY): "^Q", "^A".                {{{2
 syn match   rtorrentCtrlChar "\^[\x01-\x1F\x21-\x7E]\>"   contained
 
-" 4-digit octal codes can be used to refer to special keys: "5424"
+" OctalKey: 4-digit octal used to refer to special keys                   {{{2
+" E.g. "5424"
 syn match   rtorrentOctalKey "\<\o\{4}\>"                 contained
 
-" Values interpreted as booleans
+" Bool: Values interpreted as booleans                                    {{{2
 syn keyword rtorrentBool true false yes no on off enable disable contained
 
-" Types used in e.g. method.insert=.  "simple", "string", "static", "etc."
-syn keyword rtorrentType simple string const private value multi rlookup static contained
-      \ nextgroup=rtorrentTypeDelim skipwhite
-
-" Time or time interval                                                   {{{2
-" ...as recognized by (at least) "schedule="
-
-" "hh:mm[:ss]"
-syn match rtorrentTime     "\<\d\+\%(:\d\+\)\{1,2}\>" contained contains=rtorrentTimeHours transparent
-
-" "[dd:]hh:mm[:ss]"
-syn match rtorrentInterval "\<\d\+\%(:\d\+\)\{1,2}\>" contained contains=rtorrentTimeHours transparent
-syn match rtorrentInterval "\<\d\+\%(:\d\+\)\{3}\>"   contained contains=rtorrentTimeDays  transparent
-
-syn match rtorrentTimeDays      +\d\+:+ contained nextgroup=rtorrentTimeHours   contains=rtorrentTypeDelim
-syn match rtorrentTimeHours     +\d\+:+ contained nextgroup=rtorrentTimeMinutes contains=rtorrentTypeDelim
-syn match rtorrentTimeMinutes   +\d\++  contained
-syn match rtorrentTimeMinutes   +\d\+:+ contained nextgroup=rtorrentTimeSeconds contains=rtorrentTypeDelim
-syn match rtorrentTimeSeconds   +\d\++  contained
-
-" Strings                                                                 {{{1
-
+" EscapeChar: escaped character inside string literal                     {{{2
 syn match rtorrentEscapeChar "\\." contained
 
+" Interval: time interval e.g. "[dd:]hh:mm[:ss]".                         {{{2
+syn match rtorrentInterval    +\<\d\+\%(:\d\+\)\{1,2}\>+ contained contains=rtorrentTimeHours transparent
+syn match rtorrentInterval    +\<\d\+\%(:\d\+\)\{3}\>+   contained contains=rtorrentTimeDays  transparent
+
+" Time: time specification e.g. "hh:mm[:ss]".                             {{{2
+" ...as recognized by (at least) "schedule="
+syn match rtorrentTime        +\<\d\+\%(:\d\+\)\{1,2}\>+ contained contains=rtorrentTimeHours transparent
+syn match rtorrentTimeDays    +\d\+:+ contained nextgroup=rtorrentTimeHours   contains=rtorrentTypeDelimiter
+syn match rtorrentTimeHours   +\d\+:+ contained nextgroup=rtorrentTimeMinutes contains=rtorrentTypeDelimiter
+syn match rtorrentTimeMinutes +\d\++  contained
+syn match rtorrentTimeMinutes +\d\+:+ contained nextgroup=rtorrentTimeSeconds contains=rtorrentTypeDelimiter
+syn match rtorrentTimeSeconds +\d\++  contained
+
+" Type: Types used in e.g. method.insert=                                 {{{2
+" "simple", "string", "static", etc.
+syn keyword rtorrentType simple string const private value multi rlookup static contained
+      \ nextgroup=rtorrentTypeDelimiter skipwhite
+
+" Strings                                                                 {{{1
+" StringEvalN: (see below)                                                {{{2
+for x in [1, 2, 3]
+  exe 'syn match rtorrentStringEval' .. x '/\W\@1<=\s*\zs[^[:cntrl:]{(\[,"\])}]\+/ contained keepend transparent'
+        \ 'contains=rtorrentContinue,rtorrentDelimiter,@rtorrentLiteral,rtorrentStringCommand' .. x
+endfor
+
+" StringN: Strings (nested) that do not contain commands                  {{{2
 call s:mkNestedStrings('rtorrentString', #{
       \ limit: g:rtorrent_syntax_nested_strings,
       \ contains: ['@Spell', 'rtorrentContinue', 'rtorrentEscapeChar'],
       \})
 
+" StringEvalN: Strings (nested) that contain statements                   {{{2
 call s:mkNestedStrings('rtorrentStringEval', #{
       \ limit: g:rtorrent_syntax_nested_strings,
-      \ matchgroup: {l -> 'rtorrentStringDelim' .. l},
-      \ contains: {l -> [l == 1 ? '@rtorrentRhsTopS' : '@rtorrentRhsTopS' .. l, 'rtorrentEscapeChar']},
+      \ matchgroup: {l -> 'rtorrentStringDelimiter' .. l},
+      \ contains: {l -> ['rtorrentEscapeChar', '@rtorrentStringList' .. l]},
       \ options: ['transparent'],
       \})
 
-" Statements / TOP                                                        {{{1
+" Statements (TOP)                                                        {{{1
+" Statement TOP: Transparent syntax item for one top-level statement      {{{2
+" E.g.  "foo = bar\..."
+syn region rtorrentStatement start=+\_^[a-zA-Z_]+ skip=+\\\n+ end=+\_$+ contains=rtorrentLhs,@NoSpell keepend transparent fold
 
-" TOP: Transparent syntax item for one top-level statement. E.g.  "foo = bar\..."
-syn region rtorrentStatement start=+\_^\zs[a-zA-Z_]+ skip=+\\\n+ end=+\_$+ contains=rtorrentLhs,@NoSpell keepend transparent fold
-
-" Contained Statement LHS: e.g. method identifier and the "=" -singn.  "foobar ="
+" Lhs: e.g. method identifier and the "="; "foobar =".                    {{{2
 syn match  rtorrentLhs +\_^\k\+\s*=\%(\s*\\\n\)*+ contained transparent contains=rtorrentCommand nextgroup=rtorrentRhs skipwhite
 
-" Contained Statement RHS: Accurate hilighting here depends on which command is on the LHS.
-syn region rtorrentRhs start=+.+me=s skip=+\\\n+ end=+\_$+ contained keepend transparent contains=@rtorrentRhsTop
+" Rhs: Accurate hilighting here depends on which command is on the LHS.   {{{2
+syn region rtorrentRhs start=+.+me=s skip=+\\\n+ end=+\_$+ contained keepend transparent contains=@rtorrentRhsTOP
 
+" RhsTOP: Common groups in Statements' RHS (e.g. arguments)               {{{2
 " Usual syntax items on right-hand-side of a stmt/method call (either "m = ..." or "(m, ...)" form)
-syn cluster rtorrentRhsTop   contains=rtorrentContinue,rtorrentDelimiter,@rtorrentLiteral,rtorrentCommand,@rtorrentParens,rtorrentString1
+syn cluster rtorrentRhsTOP contains=rtorrentContinue,rtorrentDelimiter,@rtorrentLiteral,rtorrentCommand,@rtorrentParens,rtorrentString1
 
-" Usual syntax items on right-hand-side of a stmt/method call within a literal string.
-syn cluster rtorrentRhsTopS  contains=rtorrentContinue,rtorrentDelimiter,@rtorrentLiteral,rtorrentCommand,@rtorrentParensS,rtorrentString2,rtorrentDollar
+" StringListN: Common groups in string literals that contain commands.    {{{2
+for x in [1, 2, 3]
+  let gn = 'rtorrentStringList' .. x
+  exe 'syn cluster' gn 'contains=rtorrentContinue,rtorrentDelimiter,rtorrentDollar,@rtorrentLiteral'
+  exe 'syn cluster' gn 'add=rtorrentStringCommand' .. x .. (x < 3 ? (',rtorrentString' .. (x + 1)) : '')
+  " TODO needs string nested variants?
+  exe 'syn cluster' gn 'add=@rtorrentStringParens'
+  " TODO get rid of this here
+  exe 'syn cluster' gn 'add=rtorrentCommand'
+endfor
 
-" Parens and braces                                                       {{{1
+" Braces & Parentheses                                                    {{{1
+" PC: Curly braces i.e. command lists. "{ ... }".                         {{{2
+call s:mkNestedParens('PC', #{start:'{', end:'}', limit:g:rtorrent_syntax_nested_braces, contains:['@rtorrentRhsTOP']})
+call s:mkNestedParens('PC', #{start:'{', end:'}', limit:g:rtorrent_syntax_nested_braces, contains:['@rtorrentStringList1'], namebase:'S'})
 
-" Braces: command lists "{ ... }"
-call s:mkNestedParens('rtorrent',  'B', '{', '}', #{limit: g:rtorrent_syntax_nested_braces, contains: ['@rtorrentRhsTop' ]})
-call s:mkNestedParens('rtorrentS', 'B', '{', '}', #{limit: g:rtorrent_syntax_nested_braces, contains: ['@rtorrentRhsTopS']})
+" PS: single parentheses; command eval "( <cmd>[, <arg>...] )".           {{{2
+call s:mkNestedParens('PS', #{start:'(', end:')', limit:g:rtorrent_syntax_nested_parens, contains:['@rtorrentRhsTOP']})
+call s:mkNestedParens('PS', #{start:'(', end:')', limit:g:rtorrent_syntax_nested_parens, contains:['@rtorrentStringList1'], namebase:'S'})
 
-" Parens: command eval "( <cmd>[, <arg>...] )"
-call s:mkNestedParens('rtorrent',  'P', '(', ')', #{limit: g:rtorrent_syntax_nested_parens, contains: ['@rtorrentRhsTop' ]})
-call s:mkNestedParens('rtorrentS', 'P', '(', ')', #{limit: g:rtorrent_syntax_nested_parens, contains: ['@rtorrentRhsTopS']})
-
-" Wrapped FunctionList: multi-layered "{( ... )}"
+" PF: Wrapped function lists; multi-layered "{( ... )}".                  {{{2
 " The lookahead in start= is to avoid matching (some instances of) "{(...), ...}"
 " ie. parentheses '()' nested inside braces '{}'
-call s:mkNestedParens('rtorrent',  'PF', '{(\%(\%([^{()}]*\)\{-})[^}]\)\@!', ')}', #{limit: g:rtorrent_syntax_nested_flist, contains: ['@rtorrentRhsTop' ]})
-call s:mkNestedParens('rtorrentS', 'PF', '{(\%(\%([^{()}]*\)\{-})[^}]\)\@!', ')}', #{limit: g:rtorrent_syntax_nested_flist, contains: ['@rtorrentRhsTopS']})
+call s:mkNestedParens('PF', #{start:'{(\%(\%([^{()}]*\)\{-})[^}]\)\@!', end:')}', limit:g:rtorrent_syntax_nested_flist, contains:['@rtorrentRhsTOP']})
+call s:mkNestedParens('PF', #{start:'{(\%(\%([^{()}]*\)\{-})[^}]\)\@!', end:')}', limit:g:rtorrent_syntax_nested_flist, contains:['@rtorrentStringList1'], namebase:'S'})
 
-" Double Parens: deferred command "(( <command>[, <args>...] ))"
-call s:mkNestedParens('rtorrent',  'PD', '((', '))', #{limit: g:rtorrent_syntax_nested_dparens, contains: ['@rtorrentRhsTop' ]})
-call s:mkNestedParens('rtorrentS', 'PD', '((', '))', #{limit: g:rtorrent_syntax_nested_dparens, contains: ['@rtorrentRhsTopS']})
+" PD: Double parens; deferred command: "((<command>[, <args>...]))".      {{{2
+call s:mkNestedParens('PD', #{start:'((', end:'))', limit:g:rtorrent_syntax_nested_dparens, contains:['@rtorrentRhsTOP']})
+call s:mkNestedParens('PD', #{start:'((', end:'))', limit:g:rtorrent_syntax_nested_dparens, contains:['@rtorrentStringList1'], namebase:'S'})
 
-" Braces, ALL levels; any context
-syn cluster rtorrentBracesANY contains=rtorrentS\?B[1-9]\?
+" CLUSTER Parens: Braces/Parens ALL 1st level NOT in strings.             {{{2
+syn cluster rtorrentParens       contains=rtorrentP[SCDF]
+" CLUSTER StringParens: Braces/Parens ALL 1st level in strings.           {{{2
+syn cluster rtorrentStringParens contains=rtorrentSP[SCDF]
+" CLUSTER BracesANY: ALL levels; any context                              {{{2
+syn cluster rtorrentBracesANY    contains=rtorrentS\?PC\d*
+" CLUSTER ParensANY: ALL levels; any context                              {{{2
+syn cluster rtorrentParensANY    contains=rtorrentS\?P[SDF]\d*
 
-" Parens (ANY), ALL levels; ANY context
-syn cluster rtorrentParensANY contains=rtorrentS\?P[DF]\?[1-9]\?
-
-" Braces or Parens (ANY), 1st level; NOT WITHIN literal string
-syn cluster rtorrentParens    contains=rtorrentB,rtorrentP[DF]\?
-
-" Braces or Parens (ANY), 1st level; INSIDE literal string
-syn cluster rtorrentParensS   contains=rtorrentSB,rtorrentSP[DF]\?
-
-" Operators & delimiters                                                  {{{1
-
+" Operators & Delimiters                                                  {{{1
 " These should be defined fairly late for sufficient priority
-syn match rtorrentEq         "="     contained
-syn match rtorrentDollar     "\$"    contained
-syn match rtorrentContinue   "\\\n"  contained
-syn match rtorrentDelimiter  "[,;]"  contained
-syn match rtorrentTypeDelim  "[-:|]" contained
+" Continue Eq Dollar Delimiter:                                           {{{2
+syn match rtorrentEq             "="     contained
+syn match rtorrentDollar         "\$"    contained
+syn match rtorrentContinue       "\\\n"  contained
+syn match rtorrentDelimiter      "[,;]"  contained
+" TypeDelimiter:                                                          {{{2
+syn match rtorrentTypeDelimiter  "[-:|]" contained
 
-" Commands                                                               "{{{1
-
-" "schedule = <name>, <time>, <time>, <command>"
-" "method.(insert|set_key|insert.*) = ..."
-" "if = <cond>, <then>, <elif_else>"
-" "branch = <cond>, <then>, <elif_else>"
-" "view.filter_on = STRING[, STRING[, ...]"
-
-syn match rtorrentCommand contained "\%((\s*\)\@24<=\k\+\s*\%(\_$\|,\|\ze)\)" transparent
+" Commands                                                                {{{1
+" Basics & generic highlight                                              {{{2
+" Command: todo refactor?                                                 {{{3
+" XXX: can this be removed?
+" (command, ...
+" (command)
+" (command ; ...   " XXX valid?
+syn match rtorrentCommand contained "\%((\s*\)\@24<=\k\+\s*\%(\_$\|,\|\ze[);]\)" transparent
       \ contains=rtorrentDelimiter
       \ containedin=@rtorrentParensANY
-
-syn match rtorrentCommand contained /\%(\_^\|\%([",{(]\%(\\\n\|\s\)*\)\@24<=\|\$\)\k\+\s*=/ transparent
+" XXX: the " is probably never matched?
+" [;",({] command = ...
+syn match rtorrentCommand contained /\%(\_^\|\%([{(";,]\%(\\\n\|\s\)*\)\@24<=\|\$\)\k\+\s*=/ transparent
       \ contains=rtorrentEq,rtorrentDollar
 
+" StringCommandN: Command invocations inside (nested) string literals     {{{3
+for x in [1, 2, 3]
+  " ( command, ... | ( command )
+  exe 'syn match rtorrentStringCommand' .. x '/\%((\%(\\\n\|\s\)*\)\@<=\k\+\s*\%(\ze[,)]\|\_$\)/' 'contained transparent contains=rtorrentCmdName,rtorrentEq,rtorrentDelimiter'
+  " x command= ...
+  exe 'syn match rtorrentStringCommand' .. x '/\%([";,{=]\%(\\\n\|\s\)*\)\@<=\k\+\s*\%(=\|\_$\)/' 'contained transparent contains=rtorrentCmdName,rtorrentEq,rtorrentDelimiter'
+  " ^ command= ...
+  exe 'syn match rtorrentStringCommand' .. x '/\%(\_^\%(\\\n\|\s\)*\)\@<=\k\+\s*\%(=\|\_$\)/'     'contained transparent contains=rtorrentCmdName,rtorrentEq,rtorrentDelimiter'
+  "   $command= ...
+  exe 'syn match rtorrentStringCommand' .. x '/\$\k\+\s*\%(=\|\_$\)/'                             'contained transparent contains=rtorrentCmdName,rtorrentEq,rtorrentDollar'
+endfor
+
+" CmdName: Known command names                                            {{{3
 syn match rtorrentCmdName /\k\+/   contained containedin=rtorrentCommand
 syn match rtorrentCmdName /"\k\+"/ contained containedin=rtorrentCommand
 
-" Builtin names                                                           {{{2
+" CAString: String argument.                                              {{{3
+" May or may not have begin/end delimiters ('"..."').
+syn cluster rtorrentCAString contains=rtorrentString1,rtorrentBareString
+" CAString: String argument that is a keyboard key reference              {{{3
+" E.g. "&", "^G", "0123", "...", etc.
+syn cluster rtorrentCAKey    contains=rtorrentCtrlChar,rtorrentOctalKey,rtorrentStringKey
+" BareString: Strings that are not surrounded by quote delimiters.        {{{3
+" Treated as a string implicitly.
+syn match rtorrentBareString contained /\W\@1<=\s*\zs[^[:cntrl:]{(\[,"\])}]\+/ contains=rtorrentEscapeChar
 
-" Well-known built-in commands get distinct highlight
-syn keyword rtorrentCmdNameBuiltIn contained containedin=rtorrentCmdName
-      \ print cat value try catch if branch not false and or do less greater equal compare match
-      \ import try_import import.return
-      \ lua.execute lua.execute.str
-      \ method.insert method.insert.value method.insert.bool method.insert.simple method.insert.list
-      \ method.erase method.redirect method.get method.set method.has_key method.set_key method.list_keys
-      \ log.open_file log.open_file.flush log.open_gz_file log.open_file_pid log.open_gz_file_pid log.append_file log.append_file.flush log.append_gz_file
-      \ log.close log.add_output log.execute log.rpc
-      \ view.add view.filter view.filter_on view.sort view.sort_new view.sort_current
-      \ schedule schedule.remove
-      \ execute
-      \ execute.throw execute.throw.bg execute.nothrow execute.nothrow.bg
-      \ execute.raw execute.raw.bg execute.raw_nothrow execute.raw_nothrow.bg
-      \ execute.capture execute.capture_nothrow
-      \ execute.system execute.system.nothrow
-      \ execute.system.capture execute.system.capture_nothrow
-      \ system.has system.pid system.cwd system.cwd.set system.hostname system.env.default system.env system.time system.time_seconds system.time_usecs
-      \ convert.date convert.time convert.time_delta convert.elapsed_time
-      \ file.append group.insert
-      \ elapsed.less elapsed.greater
-      \ math.add math.sub math.mul math.div math.mod math.min math.max math.cnt math.avg math.med
-      \ d.multicall2 d.multicall.filtered
-      \ f.multicall p.multicall t.multicall p.call_target
-      \ d.custom d.custom_throw d.custom.set d.custom.if_z d.custom.keys d.custom.items
-      \ session.name session.path session.path.set session.use_lock session.save session.on_completion
-"}}}
+" Specifications                                                          {{{2
+" Builtins                                                                {{{3
 
-" Placeholders: argument.0 ... argument.3                                 {{{2
-syn keyword rtorrentCmdPlaceholder contained containedin=rtorrentCommand
-      \ argument.0 argument.1 argument.2 argument.3
-"}}}
-
-" Command-specific                                                        {{{2
+" "if = <cond>, <then>, <elif_else>"
+" "schedule = <name>, <time>, <time>, <command>"
 
 call s:mkCommands({
       \ 'do': #{args: [
-      \   #{contains: ['rtorrentStringEval1'], repeat: v:true},
+      \   #{contains: ['rtorrentStringEval'], repeat: v:true},
       \ ]},
+      \ 'branch': [
+      \   #{contains: ['rtorrentStringEval', 'rtorrentStringCommand', '@rtorrentLiteral']},
+      \   #{contains: ['rtorrentStringEval', 'rtorrentStringCommand', '@rtorrentLiteral']},
+      \   #{contains: ['rtorrentStringEval', 'rtorrentStringCommand', '@rtorrentLiteral']},
+      \ ],
+      \ })
+
+syn keyword rtorrentCmds_builtin contained containedin=rtorrentCmdName
+      \ do print cat value
+      \ try
+      \ catch
+      \ convert.date
+      \ convert.elapsed_time
+      \ convert.time
+      \ convert.time_delta
+      \ file.append
+      \ group.insert
+      \ import
+      \ import.return
+      \ try_import
+      \ schedule
+      \ schedule.remove
+
+syn keyword rtorrentCmds_conditional contained containedin=rtorrentCmdName
+      \ if branch and or not less greater equal compare
+      \ false
+      \ match
+      \ elapsed.less
+      \ elapsed.greater
+
+" argument.*                                                              {{{3
+syn keyword rtorrentCmds_argument contained containedin=rtorrentCommand,rtorrentStringCommand1
+      \ argument.0 argument.1 argument.2 argument.3
+
+" d.*                                                                     {{{3
+
+call s:mkCommands({
+      \ 'd.multicall2': [
+      \   #{contains: ['@rtorrentCAString']},
+      \   #{contains: ['rtorrentStringEval'], repeat: v:true},
+      \ ],
+      \ })
+
+syn keyword rtorrentCmds_d contained containedin=rtorrentCmdName
+      \ d.custom
+      \ d.custom.if_z
+      \ d.custom.items
+      \ d.custom.keys
+      \ d.custom.set
+      \ d.custom_throw
+      \ d.multicall.filtered
+      \ d.multicall2
+
+" execute.*                                                               {{{3
+syn keyword rtorrentCmds_execute contained containedin=rtorrentCmdName
+      \ execute
+      \ execute.throw
+      \ execute.throw.bg
+      \ execute.nothrow
+      \ execute.nothrow.bg
+      \ execute.raw
+      \ execute.raw.bg
+      \ execute.raw_nothrow
+      \ execute.raw_nothrow.bg
+      \ execute.capture
+      \ execute.capture_nothrow
+      \ execute.system
+      \ execute.system.bg
+      \ execute.system_nothrow
+      \ execute.system_nothrow.bg
+      \ execute.system_capture
+      \ execute.system_capture_nothrow
+
+" lua.execute.*                                                           {{{4
+syn keyword rtorrentCmds_execute contained containedin=rtorrentCmdName
+      \ lua.execute
+      \ lua.execute.str
+
+" f.*                                                                     {{{3
+syn keyword rtorrentCmds_f contained containedin=rtorrentCmdName
+      \ f.multicall
+
+" p.*                                                                     {{{3
+syn keyword rtorrentCmds_p contained containedin=rtorrentCmdName
+      \ p.multicall
+      \ p.call_target
+
+" log.*                                                                   {{{3
+syn keyword rtorrentCmds_log contained containedin=rtorrentCmdName
+      \ log.add_output
+      \ log.append_file
+      \ log.append_file.flush
+      \ log.append_gz_file
+      \ log.close
+      \ log.execute
+      \ log.open_file
+      \ log.open_file.flush
+      \ log.open_file_pid
+      \ log.open_gz_file
+      \ log.open_gz_file_pid
+      \ log.rpc
+
+" math.*                                                                  {{{3
+syn keyword rtorrentCmds_math contained containedin=rtorrentCmdName
+      \ math.add
+      \ math.sub
+      \ math.mul
+      \ math.div
+      \ math.mod
+      \ math.min
+      \ math.max
+      \ math.cnt
+      \ math.avg
+      \ math.med
+
+" method.*                                                                {{{3
+"
+" "method.(insert|set_key|insert.*) = ..."
+
+call s:mkCommands({
       \ 'method.insert': [
       \   #{contains: ['rtorrentCmdName']},
-      \   #{contains: ['rtorrentType', 'rtorrentTypeDelim']},
-      \   #{contains: ['rtorrentStringEval1', 'rtorrentCommand']},
+      \   #{contains: ['rtorrentType', 'rtorrentTypeDelimiter']},
+      \   #{contains: ['rtorrentStringEval', 'rtorrentCommand']},
       \   ],
+      \ 'method.set_key': [
+      \   #{contains: ['@rtorrentCAString']},
+      \   #{contains: ['@rtorrentCAString']},
+      \   #{contains: ['rtorrentStringEval']},
+      \ ],
+      \ })
+
+syn keyword rtorrentCmds_method contained containedin=rtorrentCmdName
+      \ method.insert
+      \ method.insert.value
+      \ method.insert.bool
+      \ method.insert.simple
+      \ method.insert.list
+      \ method.erase
+      \ method.redirect
+      \ method.get
+      \ method.set
+      \ method.has_key
+      \ method.set_key
+      \ method.list_keys
+
+" session.*                                                               {{{3
+syn keyword rtorrentCmds_session contained containedin=rtorrentCmdName
+      \ session.name
+      \ session.on_completion
+      \ session.path
+      \ session.path.set
+      \ session.save
+      \ session.use_lock
+
+" string.*                                                                {{{3
+syn keyword rtorrentCmds_string contained containedin=rtorrentCmdName
+      \ string.length
+      \ string.substr
+      \ string.split
+      \ string.join
+      \ string.map
+      \ string.replace
+      \ string.equals
+      \ string.starts_with
+      \ string.ends_with
+      \ string.contains
+      \ string.contains_i
+      \ string.lpad
+      \ string.rpad
+      \ string.strip
+      \ string.lstrip
+      \ string.rstrip
+
+" system.*                                                                {{{3
+syn keyword rtorrentCmds_system contained containedin=rtorrentCmdName
+      \ system.has
+      \ system.pid
+      \ system.cwd
+      \ system.cwd.set
+      \ system.hostname
+      \ system.env
+      \ system.env.default
+      \ system.time
+      \ system.time_seconds
+      \ system.time_usecs
+
+" t.*                                                                     {{{3
+syn keyword rtorrentCmds_t contained containedin=rtorrentCmdName
+      \ t.multicall
+
+" view.*                                                                  {{{3
+
+" "view.filter_on = STRING[, STRING[, ...]"
+call s:mkCommands({
       \ 'view.filter': #{args: [
-      \   #{contains: ['rtorrentString1']},
-      \   #{contains: ['rtorrentStringEval1']},
+      \   #{contains: ['@rtorrentCAString']},
+      \   #{contains: ['rtorrentStringEval']},
       \   ]},
       \ })
 
+syn keyword rtorrentCmds_view contained containedin=rtorrentCmdName
+      \ view.add
+      \ view.filter
+      \ view.filter_on
+      \ view.sort
+      \ view.sort_current
+      \ view.sort_new
+
+" pyro.* (rtorrent-ps/pyroscpe only)                                      {{{3
+call s:mkCommands({
+      \ 'pyro.bind_key': [
+      \   #{contains: ['@rtorrentCAString']},
+      \   #{contains: ['@rtorrentCAKey']},
+      \   #{contains: ['rtorrentStringEval']},
+      \ ],
+      \ })
+
+" From user configuration (optional)                                      {{{2
 if exists('g:rtorrent_syntax_commands')
   call s:mkCommands(g:rtorrent_syntax_commands)
 endif
 
-" syntax sync etc.                                                        {{{1
-
-syntax sync linecont "\\\_$"
-
-syntax sync match rtorrentSynSync groupthere rtorrentComment   "\_^\s*#"
-syntax sync match rtorrentSynSync grouphere  rtorrentStatement "\\\@1<!\n\zs\S"
-
+" Misc. syntax settings                                                   {{{1
+" :syn iskeyword                                                          {{{2
 " Include "." in keywords
 syn iskeyword @,48-57,192-255,_,.
 
-" highlight                                                               {{{1
+" :syntax sync                                                            {{{2
+" sync point at the beginning of comment lines
+syntax sync match  rtorrentSync groupthere rtorrentComment "\_^\s*#"
 
-" Command Names Arguments:
-hi def link rtorrentCmdName            Identifier
-hi def link rtorrentCmdNameBuiltIn     Keyword
-hi def link rtorrentCmdPlaceholder PreProc
+" sync point at the beginning of lines that begin a statement or are empty
+syntax sync match  rtorrentSync grouphere  rtorrentStatement "\%(\\\n\)\@2<!\_^\ze\k"
+syntax sync match  rtorrentSync grouphere  NONE "\_^\_$"
 
-" Strings:
-hi def link rtorrentString1 String
-hi def link rtorrentString2 Underlined
-hi def      rtorrentString3 cterm=underline ctermfg=5 gui=underline guifg=#d33682
+" skip over top-level statements when looking for sync points
+syntax sync region rtorrentSync start=+\_^\S+ skip=+\\\n+ end=+\_$+
 
-" Braces: custom  colors for 2 levels
-hi def rtorrentBDelim1   ctermfg=135 guifg=#71A100 gui=bold cterm=bold
-hi def rtorrentBDelim2   ctermfg=133 guifg=#437E00 gui=bold cterm=bold
+syntax sync linecont "\\\_$"
 
-" Parentheses: custom colors for 5 levels
-hi def rtorrentPDelim1   ctermfg=105 guifg=#0095CA gui=bold cterm=bold
-hi def rtorrentPDelim2   ctermfg=103 guifg=#2aa198 gui=bold cterm=bold
-hi def rtorrentPDelim3   ctermfg=167 guifg=#9600D6 gui=bold cterm=bold
-hi def rtorrentPDelim4   ctermfg=165 guifg=#4544C9 gui=bold cterm=bold
-hi def rtorrentPDelim5   ctermfg=165 guifg=#0800D6 gui=bold cterm=bold
+" :highlight def ...                                                      {{{1
+" Comments TODOs:                                                         {{{2
+hi def link rtorrentTodo             Todo
+hi def link rtorrentComment          Comment
 
-" Double Parentheses: custom colors, 4 levels
-hi def rtorrentPDDelim1  ctermfg=167 guifg=#E61052
-hi def rtorrentPDDelim2  ctermfg=165 guifg=#C82410 gui=bold cterm=bold
-hi def rtorrentPDDelim3  ctermfg=160 guifg=#C21039
-hi def rtorrentPDDelim4  ctermfg=162 guifg=#82357E gui=bold cterm=bold
-
-" Function List: single 5
-hi def rtorrentPFDelim1  ctermfg=5   guifg=#B87E00 gui=bold cterm=bold
-hi def rtorrentPFDelim2  ctermfg=4   guifg=#B86B00 gui=bold cterm=bold
-hi def rtorrentPFDelim3  ctermfg=6   guifg=#B85700 gui=bold cterm=bold
-hi def rtorrentPFDelim4  ctermfg=5   guifg=#B84200 gui=bold cterm=bold
-hi def rtorrentPFDelim5  ctermfg=4   guifg=#B82C00 gui=bold cterm=bold
-
-" Delimiters:
-hi def link rtorrentDelimiter        Delimiter
-hi def link rtorrentContinue         rtorrentDelimiter
-hi def link rtorrentTypeDelim        Operator
-hi def link rtorrentEq               Operator
-hi def link rtorrentDollar           PreProc
-hi def link rtorrentEscapeChar       SpecialChar
-
-" Literal Values Constants:
+" Primitives:                                                             {{{2
 hi def link rtorrentBool             Boolean
 hi def link rtorrentNumber           Number
 hi def link rtorrentSize             Constant
@@ -419,13 +651,75 @@ hi def link rtorrentTimeMinutes      Constant
 hi def link rtorrentTimeSeconds      Constant
 hi def link rtorrentType             Type
 
-" Comments TODOs:
-hi def link rtorrentTodo             Todo
-hi def link rtorrentComment          Comment
+" Strings:                                                                {{{2
+hi def link rtorrentString1  String
+hi def link rtorrentString2  Underlined
+hi def      rtorrentString3  ctermfg=5   guifg=#d33682 gui=underline cterm=underline
+
+call s:defaultNestedHL('rtorrentString', 4, g:rtorrent_syntax_nested_strings)
+
+hi def link rtorrentStringKey  Character
+hi def link rtorrentBareString rtorrentString1
+
+" PC Curly Braces:                                                        {{{2
+hi def rtorrentPCDelimiter1  ctermfg=135 guifg=#71A100 gui=bold cterm=bold
+hi def rtorrentPCDelimiter2  ctermfg=133 guifg=#437E00 gui=bold cterm=bold
+
+call s:defaultNestedHL('rtorrentPCDelimiter', 3, g:rtorrent_syntax_nested_braces)
+
+" PS Single Parentheses:                                                  {{{2
+hi def rtorrentPSDelimiter1  ctermfg=105 guifg=#0095CA gui=bold cterm=bold
+hi def rtorrentPSDelimiter2  ctermfg=103 guifg=#2aa198 gui=bold cterm=bold
+hi def rtorrentPSDelimiter3  ctermfg=167 guifg=#9600D6 gui=bold cterm=bold
+hi def rtorrentPSDelimiter4  ctermfg=165 guifg=#4544C9 gui=bold cterm=bold
+hi def rtorrentPSDelimiter5  ctermfg=165 guifg=#0800D6 gui=bold cterm=bold
+
+call s:defaultNestedHL('rtorrentPSDelimiter', 6, g:rtorrent_syntax_nested_parens)
+
+" DP Double Parentheses:                                                  {{{2
+hi def rtorrentPDDelimiter1  ctermfg=167 guifg=#E61052
+hi def rtorrentPDDelimiter2  ctermfg=165 guifg=#C82410 gui=bold cterm=bold
+hi def rtorrentPDDelimiter3  ctermfg=160 guifg=#C21039
+hi def rtorrentPDDelimiter4  ctermfg=162 guifg=#82357E gui=bold cterm=bold
+
+call s:defaultNestedHL('rtorrentPDDelimiter', 5, g:rtorrent_syntax_nested_dparens)
+
+" PF Function Lists:                                                      {{{2
+hi def rtorrentPFDelimiter1  ctermfg=5   guifg=#B87E00 gui=bold cterm=bold
+hi def rtorrentPFDelimiter2  ctermfg=4   guifg=#B86B00 gui=bold cterm=bold
+hi def rtorrentPFDelimiter3  ctermfg=6   guifg=#B85700 gui=bold cterm=bold
+hi def rtorrentPFDelimiter4  ctermfg=5   guifg=#B84200 gui=bold cterm=bold
+hi def rtorrentPFDelimiter5  ctermfg=4   guifg=#B82C00 gui=bold cterm=bold
+
+call s:defaultNestedHL('rtorrentPFDelimiter', 6, g:rtorrent_syntax_nested_flist)
+
+" Delimiters:                                                             {{{2
+hi def link rtorrentDelimiter        Delimiter
+hi def link rtorrentTypeDelimiter    Operator
+hi def link rtorrentContinue         rtorrentDelimiter
+hi def link rtorrentEq               Operator
+hi def link rtorrentDollar           PreProc
+hi def link rtorrentEscapeChar       SpecialChar
+
+" Commands:                                                               {{{2
+hi def link rtorrentCmdName            Identifier
+hi def link rtorrentCmds_builtin       Keyword
+hi def link rtorrentCmds_argument      PreProc
+hi def link rtorrentCmds_conditional   Conditional
+hi def link rtorrentCmds_execute       rtorrentCmds_builtin
+hi def link rtorrentCmds_string        rtorrentCmds_builtin
+hi def link rtorrentCmds_system        rtorrentCmds_builtin
+hi def link rtorrentCmds_method        rtorrentCmds_builtin
+hi def link rtorrentCmds_log           rtorrentCmds_builtin
+hi def link rtorrentCmds_session       rtorrentCmds_builtin
+hi def link rtorrentCmds_math          rtorrentCmds_builtin
+hi def link rtorrentCmds_d             rtorrentCmds_builtin
+hi def link rtorrentCmds_f             rtorrentCmds_builtin
+hi def link rtorrentCmds_p             rtorrentCmds_builtin
+hi def link rtorrentCmds_t             rtorrentCmds_builtin
+hi def link rtorrentCmds_view          rtorrentCmds_builtin
 
 " OUTRO                                                                   {{{1
-
 let b:current_syntax = 'rtorrent'
-
 let &cpoptions = s:cpo_save
 unlet s:cpo_save

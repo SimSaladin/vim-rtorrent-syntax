@@ -5,7 +5,7 @@ function! rtorrent#get_syn_stack(line = '.', col = '.') abort
   let col = type(a:col) == v:t_number ? a:col :
         \ a:col ==# '.' ? col(a:col) : col([line, a:col])
   let stack = map(synstack(line, col), {_, x -> synIDattr(x, 'name')})
-  call filter(stack, {_, x -> x =~# '^rtorrent\%(Statement\|[BP][DF]\?\d*\)$'})
+  call filter(stack, {_, x -> x =~# '^rtorrent\%(Statement\|P[CDF]\?\d*\)$'})
   return stack
 endfunction
 
