@@ -51,25 +51,23 @@ function! s:mkNestedParens(type, args = {}) abort                        "{{{
   " @param args.start      pattern
   " @param args.end        pattern
   " @param args.limit      number (1)
-  " @param args.contains   string | list[string] | (depth:number -> (list[string] | string))
-  " @param args.matchgroup string | (depth:number -> string)
+  " @param args.contains   string | list[string] | (lvl:number -> (list[string] | string))
+  " @param args.matchgroup string | (lvl:number -> string)
   " @param args.options    string | list[string]
   " @param args.namebase   string ('')
-  let limit = s:GetAs(a:args, 'limit', 1)
   let namebase = 'rtorrent' .. s:GetAs(a:args, 'namebase', '') .. a:type
-  for depth in range(1, limit)
-    let name = namebase .. (depth > 1 ? depth : '')
-    let matchgroup = s:GetAs(a:args, 'matchgroup', 'rtorrent' .. a:type .. 'Delimiter' .. depth, v:t_string, depth)
-    let contains = s:GetAs(a:args, 'contains', [], v:t_list, depth,
-          \ limit > 1 ? {x -> [x, namebase .. (depth < limit ? depth + 1 : '')]} : v:none)
-    let options = s:GetAs(a:args, 'options', [], v:t_list)
-    execute 'syn region' name 'contained keepend extend fold'
-          \ join(options, ',')
+  let limit    = s:GetAs(a:args, 'limit', 1)
+  for lvl in range(1, limit)
+    let name       = namebase .. (lvl == 1 ? '' : lvl)
+    let matchgroup = s:GetAs(a:args, 'matchgroup', 'rtorrent' .. a:type .. 'Delimiter' .. lvl, v:t_string, lvl)
+    let contains   = s:GetAs(a:args, 'contains', [], v:t_list, lvl, limit > 1 ? {x -> [x, namebase .. (lvl < limit ? lvl + 1 : '')]} : v:none)
+    let options    = s:GetAs(a:args, 'options', [], v:t_list) + ['contained', 'keepend', 'extend', 'fold']
+    execute 'syn region' name join(options, ' ')
+          \ 'contains='   .. join(contains, ',')
           \ 'matchgroup=' .. matchgroup
-          \ 'start="' .. s:GetAs(a:args, 'start', '(') .. '"'
-          \ 'end="' .. s:GetAs(a:args, 'end', ')') .. '"'
+          \ 'start="'     .. s:GetAs(a:args, 'start', '(') .. '"'
+          \ 'end="'       .. s:GetAs(a:args, 'end', ')') .. '"'
           \ 'end="\\\@1<!\_$"'
-          \ 'contains=' .. join(contains, ',')
   endfor
 endfunction"}}}
 
@@ -80,7 +78,7 @@ function! s:mkNestedStrings(base, args = {}) abort                       "{{{
   " @param args.options
   let limit = s:GetAs(a:args, 'limit', 1)
   for lvl in range(1, limit)
-    let group = a:base .. lvl
+    let group      = a:base .. lvl
     let matchgroup = s:GetAs(a:args, 'matchgroup', a:base .. 'Delimiter' .. lvl, v:t_string, lvl)
     let contains   = s:GetAs(a:args, 'contains', [], v:t_list, lvl, lvl < limit ? {x -> [x, a:base..(lvl+1)]} : v:none)
     call s:mkStringRegion(group, lvl, matchgroup, contains, s:GetAs(a:args, 'options', []))
@@ -91,18 +89,19 @@ function! s:mkNestedStrings(base, args = {}) abort                       "{{{
 endfunction"}}}
 
 function! s:mkStringRegion(name, lvl, mgroup, contains, opts) abort      "{{{
-  let region = [a:name, 'contained', 'keepend', 'extend', 'contains=' .. join(a:contains, ',')]
-  let region += a:opts
-  let region += [
-        \ 'matchgroup=' .. a:mgroup,
-        \ 'start=+' .. s:GetStringDelimPat('"', a:lvl) .. '+',
-        \ 'end=+' .. s:GetStringDelimPat('"', a:lvl, a:lvl + 1) .. '+',
-        \]
+  let xs  = [a:name]
+  let xs += ['contained', 'keepend', 'extend'] + a:opts
+  let xs += ['contains='   .. join(a:contains, ',')]
+  let xs += ['matchgroup=' .. a:mgroup]
+  let xs += ['start=+'     .. s:GetStringDelimPat('"', a:lvl) .. '+']
+  let xs += ['end=+'       .. s:GetStringDelimPat('"', a:lvl, a:lvl + 1) .. '+']
   " Alternative end patterns: EOF without line-continuation,
   " outer string(s) end (no closing delimiter)
-  let region += [ 'matchgroup=NONE', 'end=+\\\@1<!\_$+' ]
-  let region += map(range(2, a:lvl), {_, l -> 'end=+' .. s:GetStringDelimPat('"', l - 1) .. '+me=s-1'})
-  execute 'syn region' join(region, ' ')
+  let xs += ['matchgroup=NONE']
+  let xs += ['end=+\\\@1<!\_$+']
+  let xs += map(range(2, a:lvl), {_,l ->
+        \ 'end=+' .. s:GetStringDelimPat('"', l - 1) .. '+me=s-1'})
+  execute 'syn region' join(xs, ' ')
 endfunction"}}}
 
 function! s:GetStringDelimPat(char, depth, depth2 = a:depth) abort       "{{{
@@ -126,66 +125,87 @@ endfunction "}}}
 
 " Command specifics                                                       {{{2
 function! s:mkCommands(cmds) abort                                       "{{{
-  for [cmd, x] in items(a:cmds)
-    let args = type(x) == v:t_list ? x : get(x, 'args', [])
-    call s:mkCommandArgs(cmd, args)
+  for [k, x] in items(a:cmds)
+    call s:mkCommandArgs(k, type(x) == v:t_list ? #{args: x} : x)
   endfor
 endfunction "}}}
 
-function! s:mkCommandArgs(cmd, args = []) abort                          "{{{
-  let pat = escape(a:cmd, '.')
-  let slug = substitute(a:cmd, '\W\+', '_', 'g')
+function! s:mkCommandArgs(id, opts) abort                                "{{{
+  " @param id         string
+  "     Name of the command. Matched literally, unless opts.regex is set.
+  " @param opts.args  list[ArgumentSpec]  ([])
+  "     List of arguments the command expects and their syntax & highlight
+  "     configurations.
+  " @param opts.regex bool                (v:false)
+  "     if true, 'id' is expected to be a pattern that is matched exactly
+  " @param opts.nameGroup string
+  "     Command group name (command name prefix). Used to setup command name
+  "     highlighting.
+  let slug = substitute(a:id, '\W\+', '_', 'g')
+  let regex = get(a:opts, 'regex', v:false)
+  let cmdPattern = regex ? a:id : escape(a:id, '.')
+  let args = get(a:opts, 'args', [])
 
-  let group = 'rtorrentCmd_' .. slug
+  " Add syntax item for the command name
+  let nameGroup = get(a:opts, 'nameGroup', !regex ? substitute(a:id, '^\(\w\+\).*', '\1', '') : '')
+  if !empty(nameGroup)
+    if !regex
+      exe 'syn keyword rtorrentCmds_' .. nameGroup 'contained containedin=rtorrentCmdName' a:id
+    else
+      exe 'syn match   rtorrentCmds_' .. nameGroup 'contained containedin=rtorrentCmdName' '"\<' .. a:id .. '\>"'
+    endif
+  endif
 
   " top-level, "cmd = ..."
-  execute 'syn match rtorrentLhs contained transparent'
-        \ '/' .. pat .. '\s*=\%(\s*\\\n\)*' .. '/'
-        \ 'contains=rtorrentEq,rtorrentContinue,rtorrentCmdName'
-        \ 'containedin=rtorrentStatement'
-        \ 'nextgroup=' .. group 'skipwhite'
-
+  execute 'syn match rtorrentLhs     contained transparent contains=rtorrentContinue,rtorrentCmdName,rtorrentEq'
+        \ '/' .. cmdPattern .. '\s*=\%(\s*\\\n\)*/' 'nextgroup=rtorrentCmd_' .. slug 'skipwhite' 'containedin=rtorrentStatement'
   " in expression, "cmd, ..."
-  execute 'syn match rtorrentCommand contained transparent'
-        \ '/' .. pat .. '\s*,\%(\s*\\\n\)*' .. '/'
-        \ 'contains=rtorrentDelimiter,rtorrentContinue,rtorrentCmdName'
-        \ 'containedin=@rtorrentParensANY'
-        \ 'nextgroup=' .. group 'skipwhite'
-
-  for [j, a] in items(a:args)
-    call s:mkArg(group, j + 1,
-          \ map(get(a, 'contains', [])->copy(), {_, v -> substitute(v, '\(StringEval\|StringCommand\)$', '\1' .. 1, 'g')}),
-          \ get(a, 'nextgroup', []),
-          \ get(a, 'repeat', v:false))
-  endfor
+  execute 'syn match rtorrentCommand contained transparent contains=rtorrentContinue,rtorrentCmdName,rtorrentDelimiter'
+        \ '/' .. cmdPattern .. '\s*,\%(\s*\\\n\)*/' 'nextgroup=rtorrentCmd_' .. slug 'skipwhite' 'containedin=@rtorrentParensANY'
+  call s:mkArgs('rtorrentCmd_' .. slug, args, 1)
 
   " inside string literal, "cmd = ..."
   for x in [1, 2, 3]
     let ng = 'rtorrentCmdS' .. x .. '_' .. slug
-    execute 'syn match rtorrentStringCommand' .. x 'contained transparent'
-          \ '/' .. pat .. '\s*=\%(\s*\\\n\)*' .. '/'
-          \ 'contains=rtorrentEq,rtorrentContinue,rtorrentCmdName'
-          \ 'nextgroup=' .. ng 'skipwhite'
-    for [j, a] in items(a:args)
-      call s:mkArg(ng, j + 1,
-            \ map(get(a, 'contains', [])->copy(), {_, v -> substitute(v, '\(StringEval\|StringCommand\)$', '\1' .. (x + 1), 'g')}),
-            \ get(a, 'nextgroup', []),
-            \ get(a, 'repeat', v:false))
-    endfor
+    execute 'syn match rtorrentStringCommand' .. x 'contained transparent contains=rtorrentEq,rtorrentContinue,rtorrentCmdName'
+          \ '/' .. cmdPattern .. '\s*=\%(\s*\\\n\)*/' 'nextgroup=' .. ng 'skipwhite'
+    call s:mkArgs(ng, args, x + 1)
   endfor
 endfunction"}}}
 
-function! s:mkArg(namebase, pos, contains, ngroup, repeat=v:false) abort "{{{
-  let name = a:pos <= 1 ? a:namebase : (a:namebase .. '__' .. a:pos)
-  let contains = a:contains + ['@rtorrentParens']
-  let nextgroup = a:repeat ? [name] : a:ngroup ==# [] ? [a:namebase .. '__' .. (a:pos + 1)] : a:ngroup
-  execute 'syn region' name 'contained skipwhite keepend transparent'
-        \ 'start=/\S/me=s-1'
-        \ 'matchgroup=rtorrentDelimiter'
-        \ 'end=",\%(\s*\\\n\)*"'
-        \ 'nextgroup=' .. join(nextgroup, ',')
-        \ 'contains=' .. join(contains, ',')
+function! s:mkArgs(group, args, nestedSL) abort                          "{{{
+  for [i, x] in items(a:args)
+    let opts             = x->copy()
+    let opts['_argsLen'] = a:args->len()
+    let opts['contains'] = map(get(opts, 'contains', [])->copy(), {_, v ->
+          \ substitute(v, '\(StringEval\|StringCommand\)$', '\1' .. a:nestedSL, 'g')})
+    call s:mkArg(a:group, i + 1, opts)
+  endfor
+endfunction "}}}
+
+function! s:mkArg(name, pos, opts={}) abort                              "{{{
+  " @param opts.repeat
+  " @param opts.contains
+  " @param opts.nextgroup
+  " @param opts.options    list[string] ([])
+  let name      = s:ArgSynGroup(a:pos, a:name, a:opts)
+  let repeat    = get(a:opts, 'repeat', v:false)
+  let contains  = ['@rtorrentParens'] + get(a:opts, 'contains', [])
+  let options   = ['contained', 'skipwhite', 'keepend', 'transparent'] + get(a:opts, 'options', [])
+  let nextgroup = repeat ? [name] : get(a:opts, 'nextgroup', s:ArgSynGroup(a:pos + 1, a:name, a:opts, 1))
+  execute 'syn region' name join(options, ' ') 'start=/\S/me=s-1'
+        \ 'matchgroup=rtorrentDelimiter end=",\%(\s*\\\n\)*"'
+        \ !empty(contains)  ? 'contains='  .. join(contains, ',') : ''
+        \ !empty(nextgroup) ? 'nextgroup=' .. join(nextgroup, ',') : ''
 endfunction"}}}
+
+function! s:ArgSynGroup(pos, name, opts, rlist = 0) abort                "{{{
+  if a:rlist
+    return a:pos <= 1 ? [a:name] : a:pos <= get(a:opts, '_argsLen', 20) ? [a:name .. '__' .. a:pos] : []
+  else
+    return a:pos <= 1 ?  a:name  : a:pos <= get(a:opts, '_argsLen', 20) ? (a:name .. '__' .. a:pos) : v:none
+  endif
+endfunction "}}}
 
 " Generic utils                                                           {{{2
 function! s:GetWith(obj, k, def, args, f={x -> x}) abort                 "{{{
@@ -443,7 +463,6 @@ syn keyword rtorrentCmds_d contained containedin=rtorrentCmdName
       \ d.custom.set
       \ d.custom_throw
       \ d.multicall.filtered
-      \ d.multicall2
 
 " execute.*                                                               {{{3
 syn keyword rtorrentCmds_execute contained containedin=rtorrentCmdName
@@ -508,8 +527,6 @@ syn keyword rtorrentCmds_math contained containedin=rtorrentCmdName
       \ math.med
 
 " method.*                                                                {{{3
-"
-" "method.(insert|set_key|insert.*) = ..."
 
 call s:mkCommands({
       \ 'method.insert': [
@@ -517,6 +534,26 @@ call s:mkCommands({
       \   #{contains: ['rtorrentType', 'rtorrentTypeDelimiter']},
       \   #{contains: ['rtorrentStringEval', 'rtorrentCommand']},
       \   ],
+      \ 'method.insert.value': [
+      \   #{contains: ['rtorrentCmdName']},
+      \   #{contains: ['rtorrentNumber']},
+      \ ],
+      \ 'method.insert.bool': [
+      \   #{contains: ['rtorrentCmdName']},
+      \   #{contains: ['rtorrentBool']},
+      \ ],
+      \ 'method.insert.string': [
+      \   #{contains: ['rtorrentCmdName']},
+      \   #{contains: ['@rtorrentCAString']},
+      \ ],
+      \ 'method\.insert\.\%(\%(s_\)\?c_\)\?simple': #{
+      \   args: [
+      \     #{contains: ['rtorrentCmdName']},
+      \     #{contains: ['@rtorrentCAString']},
+      \   ],
+      \   nameGroup: 'method',
+      \   regex: v:true,
+      \ },
       \ 'method.set_key': [
       \   #{contains: ['@rtorrentCAString']},
       \   #{contains: ['@rtorrentCAString']},
@@ -525,17 +562,12 @@ call s:mkCommands({
       \ })
 
 syn keyword rtorrentCmds_method contained containedin=rtorrentCmdName
-      \ method.insert
-      \ method.insert.value
-      \ method.insert.bool
-      \ method.insert.simple
       \ method.insert.list
       \ method.erase
       \ method.redirect
       \ method.get
       \ method.set
       \ method.has_key
-      \ method.set_key
       \ method.list_keys
 
 " session.*                                                               {{{3
@@ -587,21 +619,21 @@ syn keyword rtorrentCmds_t contained containedin=rtorrentCmdName
 
 " "view.filter_on = STRING[, STRING[, ...]"
 call s:mkCommands({
-      \ 'view.filter': #{args: [
+      \ 'view.filter': [
       \   #{contains: ['@rtorrentCAString']},
       \   #{contains: ['rtorrentStringEval']},
-      \   ]},
-      \ })
+      \ ],
+      \})
 
 syn keyword rtorrentCmds_view contained containedin=rtorrentCmdName
       \ view.add
-      \ view.filter
       \ view.filter_on
       \ view.sort
       \ view.sort_current
       \ view.sort_new
 
 " pyro.* (rtorrent-ps/pyroscpe only)                                      {{{3
+
 call s:mkCommands({
       \ 'pyro.bind_key': [
       \   #{contains: ['@rtorrentCAString']},
@@ -718,6 +750,7 @@ hi def link rtorrentCmds_f             rtorrentCmds_builtin
 hi def link rtorrentCmds_p             rtorrentCmds_builtin
 hi def link rtorrentCmds_t             rtorrentCmds_builtin
 hi def link rtorrentCmds_view          rtorrentCmds_builtin
+hi def link rtorrentCmds_pyro          rtorrentCmds_builtin
 
 " OUTRO                                                                   {{{1
 let b:current_syntax = 'rtorrent'

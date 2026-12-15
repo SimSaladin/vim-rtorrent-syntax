@@ -128,6 +128,8 @@ method.insert = foobar, simple, "branch={(foo), false, d.foo=}, \
   print="
 
 method.insert = foobar, simple, "branch={false}, print="
+method.insert.value = foobar, 12452
+method.insert.string = foobar, 12452
 
 print = "branch=foobar"
 
