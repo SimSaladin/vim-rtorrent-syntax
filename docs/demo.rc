@@ -2,29 +2,21 @@
 #
 # Testing testing TODO FIXME NOTE
 
-# 1. Atomic Items
-
-print = (cat, yes, no, (disable))
-print = 1, 2, 3, 5, 420, -2, -5.5, -10.4
+# 1. Simple values
+# value (number)
+number.set = 1, 1024, 1.254, 50.42, -2, -5.5, -10.4
+network.listen.port.range.set = 64333-64666
+# size
+size.set = 42K, 500M, 2G
 print = (cat, 1234M, 123, 12K, 10G)
+# yes/no
+boolean.set = yes, no, false, true, enable, disable
+network.listen.port.random.set = no
+# time / interval (dd:hh:mm:ss)
+schedule = test, 00:00, 12:12:60,   "test="
+schedule = test, 0,     1:15:45:50, "test="
+# control characters
 print = ^G, ^A
-# dd:hh:mm:ss
-print = 00:00, 12:12:60, 01:15:45:50
-
-# TODO should not be octal
-ui.input.size = 2000
-
-method.insert = types, simple|const|private|multi, ((print))
-method.insert = types_multiline, \
-  simple|const|private|multi, \
-  ((foobar))
-method.insert = "types_quoted", simple|const|private|multi, ((foobar))
-
-pyro.bind_key = x, & ! ~ ], ""
-pyro.bind_key = x,   ^G, ""
-pyro.bind_key = x,  "#", ""
-pyro.bind_key = x,  "{", ""
-pyro.bind_key = x, 2000, ""
 
 # 2. String literals
 
@@ -35,78 +27,52 @@ print = "e: \f . \"\x \\\y \" . \"\\\" \1 \\\2 \\\\\\\3 \\\"\""
 print = "n: \\", "\\\\", "\\\\\\"
 print = "n: \"_\" . \\\"_\" . \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
 
-cat = {"\"", "", "\"\\\" \"", "\"\\\" ", ""}
+cat = {"\"\\\\_\\\\\\\"_\\\"_\\\\\\\?_\\\\\\\\\\\\\\\" ", "\"\\\"", ""}
+
+cat = "\"\""
 
 # 3. Parentheses etc.
 
-bracket = {aaaa, {baaa, {caaaa, {daaa, e} } } }
+single = (a, b, c, (b, (c, (d, (e, a, b)))))
+double = ((a, ((b, ((c, ((d, ((e, ((f, ((g, ((h)) )) )) )) )) )) )) ))
+vector = {a, {b, {c, {d, 1, 2, 3} } } }
+farray = {(f, {(g, {(h, {(i, {(j, 123)} )} )} )} )}
 
-parens  = (abc, (bcd, (ccd, (def, (efg, )))))
+parens_prio = ((a), a0, ab ((b, c), )), {(x), 1}, ((y), ((z)))
 
-dparens = ((ab, ((EU, ((CU, ((DE, ((EU, ((EF, ((XV, ((xyz)) )) )) )) )) )) )) ))
-
-funlist = {(ouch, ok, {(yeah, {(third, {(fourth, {(and, fifth)} )} )} )} )}
+print = \(, \), foobar\((aoeu , \)), \{, \}, \({, 0
+print = "foobar, \"2,\\\\", \\\"3\\\"\""
+do = "print=\"_ \\\( inner \\\"_\""
+do = "do=\"print=foobar\""
 
 method.set_key = event.download.erased, rm_files, \
     {(branch, ((d.custom, incomplete)), ((execute, rm, -rf, --, (d.base_path) )) )}
 
 # 4. Method-specific
 
-network.receive_buffer.size.set = 4M
-method.insert = pyro.log_rotate, multi|rlookup|static, "$foo="
-network.listen.port.range.set = 64333-64666
-network.listen.port.random.set = no
-pyro.bind_key = no_quit, ^q, "noq"
+# builtin methods
 
-schedule = pyro_daily_log_rotate, 01:05:00, 24:00:00, ((pyro.log_rotate))
+print = "$cat=foobar", ((do, "branch = \"string.equals=$xyz=\""))
+# string nesting inside shell inside shell
+print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", argument)
 
-schedule = prune, 01:20:00, 24:00:00, \
-  ((execute.nothrow, sh, -c, \
-    ((pmb._logfile_find_cmd, (log.gz), ((pyro.log_retention.days)), rm))\
-    ((fobar, ((\
-    ))))))
+math.avg = 1, 2, 3, 4
+math.avg = { 1, 2, 3, 4 }
 
-method.insert.simple = import, ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
-method.insert.simple = import, \
-  ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
+print = "$do=\"cat=two,(cat,\\\"hello\\\")\""
 
-method.insert = foo, simple|private, \
-    "branch = (pyro.extended), ((log.messages, (argument.0)))"
+cat=,,,,_,\\,"_","b\"..\""
+branch = "cat=xyz,\\\",bzc,\" \\\",, bb\B, 123"
 
-method.insert = bar, simple|private, \
-     "cat = \"find \", (cfg.logs),\
-            \" -daystart \\\"xyzbrfgc\\\"-type f -name '*.\", (argument.0), \"'\",\
-            \" -mtime +\", (argument.1),\
-            \" -exec nice \", (argument.2), \" '{}' ';'\""
+print = \
+  ((cat, {}, " \
+    foobarbaz\
+    " \
+  ))
 
+
+# flow control
 branch = (foobar), false=, ((view.sort_current, "active", "greater=d.up.rate="))
-
-schedule = filt, 12, 20, ((do, \
-    ((view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}")), \
-    ((view.sort, "active")) \
-    ))
-
-method.insert = os.path.readable, simple, "string.equals = 0, \
-  (execute.system.capture, \"set +e; test -r \\\"$1\\\"; echo $?\", (argument.0))"
-
-schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, (( ((1000M)) )) ))
-
-method.set_key = ui.column.render, "135:1:✰ ",\
-    ((string.map, ((cat, ((d.priority)))), {0, "✖ "}, {1, "⇣ "}, {2, "  "}, {3, "⇡ "}))
-
-method.insert = foobar
-method.insert = foobar, string
-method.insert = foobar, string | simple
-method.insert = "foo.baz", string, ((if,))
-method.insert = xxx, string, "branch=(pyro.extended), ((log.messages))"
-
-view.filter = indemand, ((d.is_open))
-view.filter_on = string, string
-view.filter_on = string, string, string
-view.filter_on = string, "foobar\"xyz,\"  baz", string, string, \
-    string, string
-
-execute.nothrow = sh, -c, "foobar", bazy
 
 branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")), \
   ((method.set_key, event.view.show, ~ratio_toggle, \
@@ -114,6 +80,7 @@ branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")),
             ui.column.show=922, ui.column.hide=922"\
   ))
 
+branch = string.equals=123, "
 foo = asdf, ((do, "branch = \"orucoehur=xyz\", \"print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = orucoehur=xyz, print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = \\\"orucoehur=xyz\\\", ((print, (cat,foobar)))\""))
@@ -121,17 +88,84 @@ foo = asdf, ((do, "branch = \"branch = \\\"orucoehur=xyz\\\", ((print, (cat,foob
 do = \
   foobar
 
-method.insert = foobar, simple, {(foo), false}
 
-method.insert = foobar, simple, "foobar="
-method.insert = foobar, simple, "branch={(foo), false, d.foo=}, \
-  print="
-
-method.insert = foobar, simple, "branch={false}, print="
+# Method names and types
+# insert value
+method.insert = value, value|const, 1
+#
 method.insert.value = foobar, 12452
+
+# insert string
+method.insert = "quoted", string, "branch=(pyro.extended), ((log.messages))"
+method.insert = foobar,   string|simple, ((if,))
+#
 method.insert.string = foobar, 12452
 
-print = "branch=foobar"
+# simple
+method.insert = foobar, simple, {(foo), false}
+method.insert = foobar, simple, "foobar="
+method.insert = foobar, simple, "branch={false}, print="
+method.insert = foobar, simple, "or={x=,y=,d.foo=}, \
+  "print="
+method.insert = multiline, \
+  simple|const|private|multi, \
+  ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
+method.insert = bar, simple|private, \
+     "cat = \"find \", (cfg.logs),\
+            \" -daystart \\\"xyzbrfgc\\\"-type f -name '*.\", (argument.0), \"'\",\
+            \" -mtime +\", (argument.1),\
+            \" -exec nice \", (argument.2), \" '{}' ';'\""
 
-# string nesting inside shell inside shell
-print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", argument)
+#
+method.insert.simple = import, ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
+method.insert.simple = import, \
+
+# multi/rlookup
+method.insert = multi, simple|const|private|multi, ((foobar))
+method.insert = pyro.log_rotate, multi|rlookup|static, "$foo="
+
+# set_key
+method.set_key = ui.column.render, "135:1:✰ ",\
+    ((string.map, ((cat, ((d.priority)))), {0, "✖ "}, {1, "⇣ "}, {2, "  "}, {3, "⇡ "}))
+
+
+
+# schedule
+schedule = identifier, 12, 20, ((do, \
+    ((view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}")), \
+    ((view.sort, "active")) \
+    ))
+
+schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, ((cat, 1000M)) ))
+
+# execute.*
+execute.nothrow = sh, -c, "foobar", bazy
+
+# lua.execute
+lua.execute = foobar.baz
+
+
+# Keys
+pyro.bind_key = char,    & ! ~ ] | [, ""
+pyro.bind_key = char,    ) ,
+pyro.bind_key = char,    } , x
+pyro.bind_key = ctrl,    ^G ^@,
+pyro.bind_key = oct,     2000,
+pyro.bind_key = charE,   \,     ,
+pyro.bind_key = charE,   \\     ,
+pyro.bind_key = charE,   \"     ,
+pyro.bind_key = charE,   \(     ,
+pyro.bind_key = qchar,   "#"    ,
+pyro.bind_key = qctrl,   "^G"   ,
+pyro.bind_key = qoct,    "2000" ,
+pyro.bind_key = qcharE,  "\x\\" ,
+
+
+# view.filter.*
+view.filter = indemand, ((d.is_open))
+view.filter_on = string, string
+view.filter_on = string, string, string
+view.filter_on = string, "foobar\"xyz,\"  baz", string, string, \
+    string, string
+
+
