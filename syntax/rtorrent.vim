@@ -62,8 +62,6 @@ set cpoptions&vim
 
 let s:state = rtorrent#init_syn_state()
 
-let s:parens = ['rtorrentPP', 'rtorrentPD', 'rtorrentPF', 'rtorrentPC']
-
 syn foldlevel minimum
 
 " Include "." in keywords
@@ -332,7 +330,7 @@ call s:mkNestedStrings('rtorrentString', #{
       \   'rtorrentS' .. lvl .. 'EscapeChar',
       \   'rtorrentString',
       \   'rtorrentDollarCommand',
-      \ ] + (lvl < s:state.nested.S ? ['rtorrentString'] : []) },
+      \ ]},
       \})
 
 " StringEval: Strings (nested) that contain statements                    {{{2
@@ -341,18 +339,12 @@ call s:mkNestedStrings('rtorrentStringEval', #{
       \ options: ['contained keepend extend fold', 'transparent'],
       \ matchgroup: {_, lvl -> 'rtorrentStringDelimiter' .. lvl},
       \ contains: { _, lvl -> [
-      \   'rtorrentContinue',
-      \   'rtorrentS' .. (lvl + 1) .. 'EscapeChar',
-      \   'rtorrentDelimiter',
+      \   '@rtorrentArgumentList',
+      \   '@rtorrentObjectList',
       \   '@rtorrentLiteral',
-      \   'rtorrentPP',
-      \   'rtorrentPD',
-      \   'rtorrentPC',
       \   'rtorrentCommand',
-      \   'rtorrentDollarCommand',
       \ ] + (lvl < s:state.nested.S ? ['rtorrentString'] : []) },
       \})
-
 
 " Highlight                                                               {{{2
 
@@ -367,13 +359,37 @@ call s:defaultNestedHL('rtorrentString', 4, s:state.nested.S)
 
 " Braces & Parentheses                                                    {{{1
 
-syn cluster rtorrentParensDelimList  contains=rtorrentContinue,rtorrentDelimiter
+let s:objects_lists_src = [
+      \ 'rtorrentContinue',
+      \ 'rtorrentDelimiter',
+      \ 'rtorrentPP',
+      \ 'rtorrentPD',
+      \ 'rtorrentPF',
+      \ 'rtorrentPC',
+      \ ]
+
+let s:arg_contains = [
+      \ 'rtorrentEscapeChar',
+      \ 'rtorrentPP',
+      \ 'rtorrentPD',
+      \ 'rtorrentPF',
+      \ 'rtorrentPC',
+      \ 'rtorrentDollarCommand',
+      \ ]
+
+" @rtorrentObjectList
+for nest in rtorrent#nestrange()
+  exe 'syn cluster' rtorrent#nested(nest, 'rtorrentObjectList') 'contains=' .. join(rtorrent#nestedGroups(nest, s:objects_lists_src),',')
+
+  " @rtorrentArgumentList
+  exe 'syn cluster' rtorrent#nested(nest, 'rtorrentArgumentList') 'contains=' .. join(rtorrent#nestedGroups(nest, s:arg_contains), ',')
+endfor
 
 " PC: Curly braces i.e. command lists. "{ ... }                          "{{{1
 call s:mkNestedParens('rtorrentP', #{
       \ type: 'C',
       \ limit: s:state.nested.C,
-      \ contains: ['@rtorrentParensDelimList', 'rtorrentCommand'] + s:parens + ['rtorrentString', 'rtorrentBareString'],
+      \ contains: ['@rtorrentObjectList', 'rtorrentCommand', 'rtorrentString', 'rtorrentBareString'],
       \ start: '{',
       \ end: '}',
       \})
@@ -382,7 +398,7 @@ call s:mkNestedParens('rtorrentP', #{
 call s:mkNestedParens('rtorrentP', #{
       \ type: 'P',
       \ limit: s:state.nested.P,
-      \ contains: ['@rtorrentParensDelimList', 'rtorrentCommandComma'] + s:parens,
+      \ contains: ['@rtorrentObjectList', 'rtorrentCommandComma'],
       \ start: '(',
       \ end: ')',
       \})
@@ -393,7 +409,7 @@ call s:mkNestedParens('rtorrentP', #{
 call s:mkNestedParens('rtorrentP', #{
       \ type: 'F',
       \ limit: s:state.nested.F,
-      \ contains: ['@rtorrentParensDelimList', 'rtorrentCommandComma'] + s:parens,
+      \ contains: ['@rtorrentObjectList', 'rtorrentCommandComma'],
       \ start: '{(' .. '\%(\%([^{()}]*\)\{-})\%([^}]\|\_$\)\)\@!',
       \ end: ')}',
       \})
@@ -402,7 +418,7 @@ call s:mkNestedParens('rtorrentP', #{
 call s:mkNestedParens('rtorrentP', #{
       \ type: 'D',
       \ limit: s:state.nested.D,
-      \ contains: ['@rtorrentParensDelimList', 'rtorrentCommandComma'] + s:parens,
+      \ contains: ['@rtorrentObjectList', 'rtorrentCommandComma'],
       \ start: '((' .. '\%([^()]\{-})\%([^)]\|\_$\)\)\@!',
       \ end: '))',
       \})
@@ -488,7 +504,7 @@ syn keyword rtorrentCmds_argument contained containedin=rtorrentMethodName
 
 " Create syntax rules for commands                                        {{{2
 call rtorrent#methods#load()
-call rtorrent#declareCmds({}, rtorrent#GetConfigCommands())
+call rtorrent#add_methods({}, rtorrent#GetConfigCommands())
 call s:mkCommandsSyntax(rtorrent#_get_state())
 
 " Related highlights                                                      {{{2

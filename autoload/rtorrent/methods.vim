@@ -9,94 +9,95 @@ scriptencoding utf-8
 
 let s:st = rtorrent#_get_state()
 
+" For configuration..
 "let g:rtorrent_methodlist_file = '~/vim-rtorrent-syntax/methodlist.txt'
 
-let s:arg_value       = ['rtorrentNumber']
+" Method arguments info for syntax etc.
+let s:ArgTypes = {}
+let s:st['arguments'] = s:ArgTypes
+
+" List of syntax groups for an argument when no command-specific config exists.
+let s:ArgTypes['default'] = [ 'rtorrentContinue', '@rtorrentLiteral', 'rtorrentString' ]
+
+let s:ArgTypes['value'] = ['rtorrentNumber']
+let s:ArgTypes['boolean'] = ['rtorrentBool']
 
 " method name as argument to e.g. method.insert
-let s:arg_method_name = ['rtorrentMethodNameArg']
-let s:arg_method_type = ['rtorrentType', 'rtorrentTypeDelimiter']
+let s:ArgTypes['method_name'] = ['rtorrentMethodNameArg']
+
+" method type, e.g. method.insert
+let s:ArgTypes['method_type'] = ['rtorrentType', 'rtorrentTypeDelimiter']
 
 " stringy argument; may or may not have begin/end delimiters ('"..."').
-let s:arg_string      = ['rtorrentString', 'rtorrentBareString']
-
-" String argument that is a keyboard key reference, e.g. "&", "^G", "0123", "...", etc.
-let s:arg_string_key  = ['rtorrentCtrlChar', 'rtorrentOctalKey', 'rtorrentEscapeChar', 'rtorrentStringKey']
+let s:ArgTypes['string'] = ['rtorrentString', 'rtorrentBareString']
+let s:ArgTypes['string|value'] = ['rtorrentString', 'rtorrentBareString', 'rtorrentValue']
 
 " stringy command (method call)
-let s:arg_string_cmd  = ['rtorrentStringEval', 'rtorrentCommand']
+let s:ArgTypes['eval_string'] = ['rtorrentStringEval', 'rtorrentCommand']
+let s:ArgTypes['value|eval_string'] = ['rtorrentStringEval', 'rtorrentCommand']
+
+" String argument that is a keyboard key reference, e.g. "&", "^G", "0123", "...", etc.
+let s:ArgTypes['bind_key'] = ['rtorrentCtrlChar', 'rtorrentOctalKey', 'rtorrentEscapeChar', 'rtorrentStringKey']
+
+let s:ArgTypes['interval|number'] = ['rtorrentInterval', 'rtorrentNumber']
+let s:ArgTypes['datetime|number'] = ['rtorrentTime', 'rtorrentNumber']
 
 " List of syntax groups that command arguments always contain.
 " In particular in addition to method-specific config.
-let s:arg_contains = [
-      \ 'rtorrentEscapeChar',
-      \ 'rtorrentPP',
-      \ 'rtorrentPD',
-      \ 'rtorrentPF',
-      \ 'rtorrentPC',
-      \ 'rtorrentDollarCommand',
-      \ ]
+let s:arg_contains = ['@rtorrentArgumentList']
 
-" List of syntax groups for an argument when no command-specific config
-" exists.
-let s:arg_contains_default = ['rtorrentContinue', '@rtorrentLiteral', 'rtorrentString']
-
+" Old to be refactored...
 let s:st['arg_contains'] = s:arg_contains
-let s:st['arg_contains_default'] = s:arg_contains_default
+let s:st['arg_contains_default'] = s:ArgTypes.default
 
 " catch-all default
-call rtorrent#declareCmd('ANY', #{pattern: '\h\k*', regex: v:true, args: [#{repeat: v:true}]})
+call rtorrent#add_method('ANY', #{pattern: '\h\k*', regex: v:true, args: [#{repeat: v:true}]})
 
-call rtorrent#declareCmds(#{group: 'builtin' }, {
-      \ 'if':     [s:arg_value, [], []],
-      \ 'branch': [s:arg_string_cmd, s:arg_string_cmd, s:arg_string_cmd],
-      \ 'do':     [#{contains: s:arg_string_cmd, repeat: v:true}],
-      \ 'cat':    [#{contains: s:arg_string, repeat: v:true}],
-      \ 'print':  [#{contains: s:arg_string, repeat: v:true}],
-      \ 'try':   [s:arg_string_cmd],
-      \ 'catch': [s:arg_string_cmd],
-      \ 'value': [s:arg_string + s:arg_value, s:arg_value],
-      \ 'schedule': [
-      \   s:arg_string,
-      \   ['rtorrentTime', 'rtorrentNumber'],
-      \   ['rtorrentInterval', 'rtorrentNumber'],
-      \   s:arg_string_cmd,
-      \ ],
+call rtorrent#add_methods(#{group: 'builtin' }, {
+      \ 'if':     ['value', 'default', 'default'],
+      \ 'branch': ['eval_string', 'eval_string', 'eval_string'],
+      \ 'do':     [#{type: 'eval_string', repeat: v:true}],
+      \ 'cat':    [#{type: 'string', repeat: v:true}],
+      \ 'print':  [#{type: 'string', repeat: v:true}],
+      \ 'try':   ['eval_string'],
+      \ 'catch': ['eval_string'],
+      \ 'value': ['string|value', 'value'],
+      \ 'schedule': ['string', 'datetime|number', 'interval|number', 'eval_string' ],
       \ })
 
-call rtorrent#declareCmd('math', #{
+call rtorrent#add_method('math', #{
       \  pattern: 'math\.\%(add\|sub\|mul\|div\|mod\|min\|max\|cnt\|avg\|med\)',
-      \  args: [#{repeat: v:true, contains: ['rtorrentNumber'] + s:arg_string}],
+      \  args: [#{repeat: v:true, type: 'string|value'}],
       \  group: 'builtin',
       \ })
 
-call rtorrent#declareCmd('d.multicall2', [s:arg_string, #{contains: s:arg_string_cmd, repeat: v:true}])
+call rtorrent#add_method('d.multicall2', ['string', #{type: 'eval_string', repeat: v:true}])
 
 
-call rtorrent#declareCmds(#{group: 'builtin'}, {
+call rtorrent#add_methods(#{group: 'builtin'}, {
       \ 'execute1': #{
       \    pattern: 'execute\.\%(throw\|nothrow\|capture\|capture_nothrow\)\%(\.bg\)\?',
-      \    args: [#{repeat:v:true, contains: s:arg_string}],
+      \    args: [#{repeat:v:true, type: 'string'}],
       \ },
-      \ 'lua.execute':     [s:arg_string],
-      \ 'lua.execute.str': [s:arg_string],
+      \ 'lua.execute':     ['string'],
+      \ 'lua.execute.str': ['string'],
       \})
 
-call rtorrent#declareCmds(#{group: ''}, {
-      \ 'method.insert':        [s:arg_method_name, s:arg_method_type, s:arg_value + s:arg_string_cmd],
-      \ 'method.insert.value':  [s:arg_method_name, 'rtorrentNumber'],
-      \ 'method.insert.bool':   [s:arg_method_name, 'rtorrentBool'],
-      \ 'method.insert.string': [s:arg_method_name, s:arg_string],
-      \ 'method\.insert\.\%(\%(s_\)\?c_\)\?simple': [s:arg_method_name, s:arg_string_cmd],
-      \ 'method.set_key':       [s:arg_method_name, s:arg_string, s:arg_string_cmd],
-      \ 'method.redirect':      [s:arg_method_name, s:arg_method_name],
+call rtorrent#add_methods(#{group: ''}, {
+      \ 'method.insert':        ['method_name', 'method_type', 'value|eval_string'],
+      \ 'method.insert.value':  ['method_name', 'value'],
+      \ 'method.insert.bool':   ['method_name', 'boolean'],
+      \ 'method.insert.string': ['method_name', 'string'],
+      \ 'method\.insert\.\%(\%(s_\)\?c_\)\?simple': ['method_name', 'eval_string'],
+      \ 'method.set_key':       ['method_name', 'string', 'eval_string'],
+      \ 'method.redirect':      ['method_name', 'method_name'],
       \ })
 
 " "view.filter_on = STRING[, STRING[, ...]"
-call rtorrent#declareCmd('view.filter', [s:arg_string, s:arg_string_cmd])
+call rtorrent#add_method('view.filter', ['string', 'eval_string'])
 
 " pyro.* (rtorrent-ps/pyroscpe only)
-call rtorrent#declareCmd('pyro.bind_key', [ s:arg_string, s:arg_string_key, s:arg_string_cmd ])
+call rtorrent#add_method('pyro.bind_key', [ 'string', 'bind_key', 'eval_string' ])
 
 function! rtorrent#methods#load() abort                                  "{{{
   call rtorrent#methods#import_methodlist()

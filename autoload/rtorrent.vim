@@ -5,8 +5,27 @@ if !exists('s:st')
 endif
 
 " Groups that have variants for different nested levels, e.g. rtorrentCommand -> rtorrentS1Command
-let s:nested_groups             = 'Command\|CommandComma\|DollarCommand'
-let s:nested_string_only_groups = 'P[PDFC]\|BareString\|EscapeChar\|String\|StringEval'
+let s:nested_groups = join([
+      \ 'Command',
+      \ 'CommandComma',
+      \ 'DollarCommand',
+      \ 'ArgumentList',
+      \ ], '\|')
+
+let s:nested_string_only_groups = join([
+      \ 'P[PDFC]',
+      \ 'BareString',
+      \ 'EscapeChar',
+      \ 'String',
+      \ 'StringEval',
+      \ 'ObjectList',
+      \ ], '\|')
+
+" State mgmt
+
+function! rtorrent#_get_state() abort                                    "{{{
+  return s:st
+endfunction "}}}
 
 function! rtorrent#init_syn_state() abort                                "{{{
   let new = s:st->copy()
@@ -15,6 +34,9 @@ function! rtorrent#init_syn_state() abort                                "{{{
   let s:st = new
   return new
 endfunction "}}}
+
+
+" Configuration mgmt
 
 function! rtorrent#GetConfigNested() abort                               "{{{
   return #{
@@ -30,12 +52,6 @@ function! rtorrent#GetConfigCommands() abort                             "{{{
   return get(g:, 'rtorrent_syntax_commands', {})
 endfunction "}}}
 
-function! rtorrent#NestedSyntaxKeys(except = '^$') abort                 "{{{
-  let ks = rtorrent#GetConfigNested()->keys()
-  call filter(ks, {_, x -> x =~# a:except ? v:false : v:true})
-  return ks
-endfunction "}}}
-
 function! rtorrent#GetProp(self, obj, key, def) abort                    "{{{
   let X = get(a:obj, a:key, a:def)
   if type(X) == v:t_func
@@ -45,6 +61,15 @@ function! rtorrent#GetProp(self, obj, key, def) abort                    "{{{
   else
     return X
   endif
+endfunction "}}}
+
+
+" Syntax utils
+
+function! rtorrent#NestedSyntaxKeys(except = '^$') abort                 "{{{
+  let ks = rtorrent#GetConfigNested()->keys()
+  call filter(ks, {_, x -> x =~# a:except ? v:false : v:true})
+  return ks
 endfunction "}}}
 
 function! rtorrent#nestrange(key=v:none, S=v:true, fixed={}) abort       "{{{
@@ -89,60 +114,15 @@ function! rtorrent#nestedGroups(nest, xs) abort                          "{{{
 
   return map((type(a:xs) == v:t_list ? a:xs->copy() : [a:xs]), { _, v ->
         \ (!empty(key) && v ==# ('rtorrentP'..key)) ? substitute(v, '^rtorrent', prefix, '') :
-        \ (v =~# '^rtorrent\%(' .. s:nested_string_only_groups .. '\)$') ? substitute(v, '^rtorrent', prefixS, '') :
-        \ (v =~# '^rtorrent\%(' .. s:nested_groups .. '\)$') ? substitute(v, '^rtorrent', prefix, '') :
+        \ (v =~# '^@\?rtorrent\%(' .. s:nested_string_only_groups .. '\)$') ? substitute(v, 'rtorrent', prefixS, '') :
+        \ (v =~# '^@\?rtorrent\%(' .. s:nested_groups .. '\)$') ? substitute(v, 'rtorrent', prefix, '') :
         \ v })
 endfunction "}}}
 
-function! rtorrent#get_syn_stack(line = '.', col = '.') abort            "{{{
-  let line  = type(a:line) == v:t_number ? a:line : line(a:line)
-  let col   = type(a:col) == v:t_number ? a:col : a:col ==# '.' ? col(a:col) : col([line, a:col])
-  let stack = map(synstack(line, col), {_, x -> synIDattr(x, 'name')})
-  call filter(stack, {_, x -> x =~# '^rtorrent\%(Statement\|S\d\+.*P[CPDF]\)$'})
-  return stack
-endfunction"}}}
 
-function! rtorrent#indent(line = v:lnum) abort                           "{{{
-  " Reset to 0 if previous line didn't end with line continuation.
-  if a:line <= 1 || getline(a:line - 1) !~# '\%(\_^\|[^\\]\%(\\\\\)*\)\\$'
-    return 0
-  endif
+" Method stuff
 
-  let stackEnd = rtorrent#get_syn_stack(a:line - 1, '$')
-
-  " Reset to 0 if we are not in the middle of an RC statement.
-  if empty(stackEnd)
-    return 0
-  endif
-
-  let ind = indent(a:line - 1)
-
-  " Always increase indent of the first continued line, because the
-  " statement we are continuing began in first column.
-  if ind == 0
-    return shiftwidth()
-  endif
-
-  " Increase indent by the previous line's nesting difference
-  let stack0 = rtorrent#get_syn_stack(a:line - 1, 1)
-  let ind += (stackEnd->len() - stack0->len()) * shiftwidth()
-
-  " Add to indent current line's nesting difference, if it seems it would
-  " decrease the indent level
-  if getline(a:line) =~# '^\s*[)}]'
-    let stack0 = rtorrent#get_syn_stack(a:line, 1)
-    let stackEnd = rtorrent#get_syn_stack(a:line, '$')
-    let ind += (stackEnd->len() - stack0->len()) * shiftwidth()
-  endif
-
-  return max([shiftwidth(), ind])
-endfunction"}}}
-
-function! rtorrent#_get_state() abort                                    "{{{
-  return s:st
-endfunction "}}}
-
-function! rtorrent#declareCmd(id, opts) abort                            "{{{
+function! rtorrent#add_method(id, opts) abort                            "{{{
   let x = type(a:opts) == v:t_list ? #{args: a:opts} : a:opts
   if !exists('x.id')
     let x['id'] = a:id
@@ -150,10 +130,25 @@ function! rtorrent#declareCmd(id, opts) abort                            "{{{
   if !exists('x.pattern')
     let x['pattern'] = a:id
   endif
+  call map(x.args, {_, x -> s:validateMethodArg(x) })
   let s:st.cmd_defs += [x]
 endfunction "}}}
 
-function! rtorrent#declareCmds(common, commands) abort                   "{{{
+function! s:validateMethodArg(x) abort "{{{
+  let x = type(a:x) == v:t_dict ? a:x : #{type: a:x}
+  let type = get(x, 'type', 'default')
+  let conf = get(s:st.arguments, type)
+  if !empty(conf)
+    let x['type'] = type
+    let x['contains'] = conf
+  else
+    echomsg x
+    throw "Error: no type configuration for type: " .. get(x, 'type')
+  endif
+  return x
+endfunction "}}}
+
+function! rtorrent#add_methods(common, commands) abort                   "{{{
   for [k, v] in items(a:commands)
     let x = a:common->copy()
     if type(v) == v:t_dict
@@ -161,7 +156,7 @@ function! rtorrent#declareCmds(common, commands) abort                   "{{{
     elseif type(v) == v:t_list
       let x['args'] = v
     endif
-    call rtorrent#declareCmd(k, x)
+    call rtorrent#add_method(k, x)
   endfor
 endfunction "}}}
 

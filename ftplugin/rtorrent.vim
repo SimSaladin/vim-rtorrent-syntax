@@ -10,23 +10,34 @@ if exists('b:did_ftplugin')
 endif
 let b:did_ftplugin = 1
 
-let s:cpo_save = &cpoptions
+let s:keepcpo = &cpoptions
 set cpoptions&vim
-
-setlocal comments=:#
-setlocal commentstring=#\ %s
-setlocal iskeyword+=.
-setlocal foldmethod=syntax
-setlocal expandtab
-setlocal shiftwidth=2
 
 if !exists('b:undo_ftplugin')
   let b:undo_ftplugin = ''
 endif
 
+setlocal comments=n:#,nfb:*,nfb:-,nfb:+,nf:>>>,nf:>>,nf:>
+setlocal commentstring=#\ %s
+
+setlocal iskeyword+=.
+setlocal formatexpr=rtorrent#format#expr()
+"setlocal omnifunc=rtorrent#omnifunc()
+
+if get(g:, 'rtorrent_recommended_style', 1)
+  setlocal expandtab tabstop=4 sts=-1 shiftwidth=4
+endif
+
 let b:undo_ftplugin .= '
-      \|setlocal com< cms< isk< fdm< et< sw<
+      \|setl comments< commentstring< iskeyword< tabstop< sts< expandtab< shiftwidth<
+      \|setl formatexpr< omnifunc<
       \'
 
-let &cpoptions = s:cpo_save
-unlet s:cpo_save
+if has('folding')
+  setlocal foldmethod=syntax
+  setlocal foldtext=rtorrent#fold#text()
+  let b:undo_ftplugin .= '|setl foldmethod< foldtext<'
+endif
+
+let &cpoptions = s:keepcpo
+unlet s:keepcpo
