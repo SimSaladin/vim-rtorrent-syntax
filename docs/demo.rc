@@ -27,9 +27,21 @@ print = "e: \f . \"\x \\\y \" . \"\\\" \1 \\\2 \\\\\\\3 \\\"\""
 print = "n: \\", "\\\\", "\\\\\\"
 print = "n: \"_\" . \\\"_\" . \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
 
+cat = {"1\"2\\\\2\\\\\\\"2\\\"3\\\\\\\?3\\\\\\\\\\\\\\\"3\\\"2\"1"}
+# end unmatched nested quotes
+cat = {"1\"2", "1"}
+cat = {"1\"2\\\"3", "1"}
+
 cat = {"\"\\\\_\\\\\\\"_\\\"_\\\\\\\?_\\\\\\\\\\\\\\\" ", "\"\\\"", ""}
 
 cat = "\"\""
+
+#embedded method invocations
+
+print = "$cat=foobar", ((do, "branch = \"string.equals=$xyz=\"")), \
+  "\$cat=just_string", \
+  "$cat=\"$cat=nested_arguments\"", \
+  (branch, "cat=foobar")
 
 # 3. Parentheses etc.
 
@@ -51,6 +63,9 @@ method.set_key = event.download.erased, rm_files, \
 # 4. Method-specific
 
 # builtin methods
+
+if = (value, 0), (then), (else)
+if = $value = 0, (then), (else)
 
 print = "$cat=foobar", ((do, "branch = \"string.equals=$xyz=\""))
 # string nesting inside shell inside shell
