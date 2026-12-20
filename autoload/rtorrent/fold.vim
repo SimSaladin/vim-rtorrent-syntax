@@ -10,9 +10,9 @@ function! rtorrent#fold#text() abort "{{{
         \ ->map({_,s -> substitute(s, '^\s*\(.\{-}\)\s*\\\?$', '\1', '')})
         \ ->join(' ')
   if len(title) > 70
-    let title = title[:min([&textwidth,80])] .. '...'
+    let title = title[:min([&textwidth, 70])] .. '...'
   endif
   let foldsize = v:foldend - v:foldstart + 1
-  let linecount = foldsize.' lines'
-  return '+' .. repeat('-', v:foldlevel) .. ' ' .. linecount .. ': ' .. title
+  let linecount = foldsize .. ' lines'
+  return '+' .. repeat('-', v:foldlevel - 1) .. ' ' .. linecount .. ': ' .. title
 endfunction "}}}

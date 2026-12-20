@@ -8,9 +8,7 @@ scriptencoding utf-8
 
 let s:indent_syntax_groups = join([
       \ 'rtorrentStatement',
-      \ 'rtorrentS\d\+[A-Z0-9]*P[CPDF]',
-      \ 'rtorrentS\d\+[A-Z0-9]*String',
-      \ 'rtorrentS\d\+[A-Z0-9]*StringEval',
+      \ 'rtorrentS\d\+[A-Z0-9]*\%(P[CPDF]\|String\|StringEval\)',
       \], '\|')
 
 " script-local names
@@ -67,7 +65,7 @@ function! rtorrent#format#expr() abort                                   "{{{
   let top = v:lnum
   let bottom = v:lnum
   let lines_old = getline(top, bottom)
-  let tries = 0 " TODO
+  let tries = 1 " TODO
   let textwidth = &l:textwidth == 0 ? 79 : &l:textwidth
 
   "while tries > 0

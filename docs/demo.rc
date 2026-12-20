@@ -3,81 +3,86 @@
 # Testing testing TODO FIXME NOTE
 
 # 1. Simple values
-# value (number)
-number.set = 1, 1024, 1.254, 50.42, -2, -5.5, -10.4
-network.listen.port.range.set = 64333-64666
-# size
-size.set = 42K, 500M, 2G
-print = (cat, 1234M, 123, 12K, 10G)
-# yes/no
-boolean.set = yes, no, false, true, enable, disable
-network.listen.port.random.set = no
+
+number  = 1, 1024, 1.254, 50.42, -2, -5.5, -10.4
+size    = 42K, 500M, 2G
+boolean = yes, no, false, true, enable, disable
+ctrlchr = ^G, ^A
 # time / interval (dd:hh:mm:ss)
 schedule = test, 00:00, 12:12:60,   "test="
 schedule = test, 0,     1:15:45:50, "test="
-# control characters
-print = ^G, ^A
+#
+print = (cat, 1234M, 123, 12K, 10G)
+network.listen.port.range.set = 64333-64666
+network.listen.port.random.set = no
 
 # 2. String literals
 
-print = "s: \".b.eceuh \\\" third level (\\\\\\\\) \\\" ... \"  ..."
-
-print = "e: \f . \"\x \\\y \" . \"\\\" \1 \\\2 \\\\\\\3 \\\"\""
-
+print = "s: \"a2 \\\"a3 third level (\\\\\\\\) \\\" ... \"  ..."
+print = "e: \f 1 \"\2 \\\22\" 1 \"\\\" a3 \\\2 \\\\\\\3 \\\"\""
 print = "n: \\", "\\\\", "\\\\\\"
-print = "n: \"_\" . \\\"_\" . \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
-
+print = "n: \"2\" 1 \\\"1\" 2 \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
 cat = {"1\"2\\\\2\\\\\\\"2\\\"3\\\\\\\?3\\\\\\\\\\\\\\\"3\\\"2\"1"}
 # end unmatched nested quotes
 cat = {"1\"2", "1"}
 cat = {"1\"2\\\"3", "1"}
-
 cat = {"\"\\\\_\\\\\\\"_\\\"_\\\\\\\?_\\\\\\\\\\\\\\\" ", "\"\\\"", ""}
 
-cat = "\"\""
+print = \(, \), foobar\((aoeu , \)), \{, \}, \({, 0
+print = "foobar, \"2,\\\\", \\\"3\\\"\""
+do = "print=\"2 \\\( inner \\\"_\""
+do = "do=\"print=s3\""
+d.hash=a\,b
+do="d.hash=a\\,b"
 
-#embedded method invocations
-
-print = "$cat=foobar", ((do, "branch = \"string.equals=$xyz=\"")), \
-  "\$cat=just_string", \
-  "$cat=\"$cat=nested_arguments\"", \
-  (branch, "cat=foobar")
-
-# 3. Parentheses etc.
+# 3. Braces & parentheses
 
 single = (a, b, c, (b, (c, (d, (e, a, b)))))
 double = ((a, ((b, ((c, ((d, ((e, ((f, ((g, ((h)) )) )) )) )) )) )) ))
 vector = {a, {b, {c, {d, 1, 2, 3} } } }
 farray = {(f, {(g, {(h, {(i, {(j, 123)} )} )} )} )}
 
-parens_prio = ((a), a0, ab ((b, c), )), {(x), 1}, ((y), ((z)))
+prio  = ((a), a0, ab ((b, c), )), {(x), 1}, ((y), ((z)))
+prio2 = ((cat, a, \
+    b), x), {(cat, a, \
+    b), x}
 
-print = \(, \), foobar\((aoeu , \)), \{, \}, \({, 0
-print = "foobar, \"2,\\\\", \\\"3\\\"\""
-do = "print=\"_ \\\( inner \\\"_\""
-do = "do=\"print=foobar\""
+# 4. Method calls
 
-method.set_key = event.download.erased, rm_files, \
-    {(branch, ((d.custom, incomplete)), ((execute, rm, -rf, --, (d.base_path) )) )}
+do = "print=a; print=b"
+print = a;b
+print = (cat, a;b, c)
 
-# 4. Method-specific
-
-# builtin methods
-
-if = (value, 0), (then), (else)
-if = $value = 0, (then), (else)
-
-print = "$cat=foobar", ((do, "branch = \"string.equals=$xyz=\""))
-# string nesting inside shell inside shell
-print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", argument)
-
-math.avg = 1, 2, 3, 4
-math.avg = { 1, 2, 3, 4 }
-
-print = "$do=\"cat=two,(cat,\\\"hello\\\")\""
+# 4.1 string arguments
 
 cat=,,,,_,\\,"_","b\"..\""
 branch = "cat=xyz,\\\",bzc,\" \\\",, bb\B, 123"
+
+# string nesting inside shell inside shell
+print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", argument)
+
+print=one\;\\\;two,"q;\;-";end
+print = "1,$ cat = foo, $foobar=bar, $cat=(cat,foobar\\\;aoe)\; END"
+
+# should not split the cats:
+do = "cat=abcd \\; cat = hello \\\; cat=c \\\\\\; cat=c"
+do = "do=\"cat=a \\\\; cat=b \\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\""
+
+# 4.2 interpolation
+
+print = "$cat=foobar", "\$cat=string", "$cat=\"$cat=nested\"", \
+    (branch, "cat=foobar"), \
+    ((do, "branch = \"string.equals=$xyz=\""))
+print = "$do=\"cat=two,(cat,\\\"hello\\\")\""
+
+# 4.3 builtin methods
+
+if = (value, 0), (then), (else)
+if = $value = 0, (then), (else)
+math.avg = 1, 2, { 3, 4, 5 }
+
+do = \
+    (bat)
 
 print = \
   ((cat, {}, " \
@@ -85,26 +90,23 @@ print = \
     " \
   ))
 
-
-# flow control
+# branch
 branch = (foobar), false=, ((view.sort_current, "active", "greater=d.up.rate="))
-
 branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")), \
   ((method.set_key, event.view.show, ~ratio_toggle, \
         "branch = \"string.equals=$ui.current_view=, ratio, stopped\", \
             ui.column.show=922, ui.column.hide=922"\
   ))
-
-branch = string.equals=123, "
+branch = string.equals=123, ""
 foo = asdf, ((do, "branch = \"orucoehur=xyz\", \"print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = orucoehur=xyz, print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = \\\"orucoehur=xyz\\\", ((print, (cat,foobar)))\""))
 
-do = \
-  foobar
-
-
 # Method names and types
+
+method.set_key = event.download.erased, rm_files, \
+    {(branch, ((d.custom, incomplete)), ((execute.throw, rm, -rf, --, (d.base_path) )) )}
+
 # insert value
 method.insert = value, value|const, 1
 #
@@ -143,14 +145,10 @@ method.insert = pyro.log_rotate, multi|rlookup|static, "$foo="
 method.set_key = ui.column.render, "135:1:✰ ",\
     ((string.map, ((cat, ((d.priority)))), {0, "✖ "}, {1, "⇣ "}, {2, "  "}, {3, "⇡ "}))
 
-
-
 # schedule
 schedule = identifier, 12, 20, ((do, \
     ((view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}")), \
-    ((view.sort, "active")) \
-    ))
-
+    ((view.sort, "active"))))
 schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, ((cat, 1000M)) ))
 
 # execute.*
@@ -175,12 +173,7 @@ pyro.bind_key = qctrl,   "^G"   ,
 pyro.bind_key = qoct,    "2000" ,
 pyro.bind_key = qcharE,  "\x\\" ,
 
-
 # view.filter.*
 view.filter = indemand, ((d.is_open))
-view.filter_on = string, string
-view.filter_on = string, string, string
-view.filter_on = string, "foobar\"xyz,\"  baz", string, string, \
-    string, string
-
+view.filter_on = string, "foobar\"xyz,\"  baz", string
 

@@ -1,0 +1,78 @@
+*rtorrent.txt* syntax and filetype plugin for rTorrent
+
+CONTENTS                                                   *rtorrent-contents*
+
+Configuration |rtorrent-configuration|
+
+==============================================================================
+CONFIGURATION                                         *rtorrent-configuration*
+
+Nesting strings / braces / parentheses:
+
+  String:      S{n} -> S{n+1}: all except [S]    reset to 1
+  PP:          P{N} -> P{n+1}: all except [S, P] reset to 1
+  PD:          D{N} -> D{n+1}: all except [S, D] reset to 1
+  PF:          F{N} -> F{n+1}: all except [S, F] reset to 1
+  PC:          C{N} -> C{n+1}: all except [S, C] reset to 1
+
+A "(...)" instantiates an internal "torrent" with a function flag for
+runtime evaluation and command execution. Aka function evaluation.
+
+A "((...))" escapes the function object when pasing it directly as an
+argument to commands like "method.set_key", "schedule", event triggers.
+
+A "{...}" make a list object.
+
+A "{(...)}" wraps and escapes embedded function objects so you don't need to
+individually double quote or double-parenthesize each nested function block.
+
+------------------------------------------------------------------------------
+VARIABLES                                                 *rtorrent-variables*
+
+*g:rtorrent#syntax_nested_strings*
+	Maximum depth of nested string literals. E.g. "\"...\""
+	Default: 3
+
+*g:rtorrent#syntax_nested_braces*
+	Maximum depth of nested braces. "{...}"
+	Default: 2
+
+*g:rtorrent#syntax_nested_parens*
+	Maximum depth of nested single parentheses. "(...)"
+	Default: 4
+
+*g:rtorrent#syntax_nested_dparens*
+	Maximum depth of nested double parentheses. "((...))"
+	Default: 3
+
+*g:rtorrent#syntax_nested_flist*
+	Maximum depth of nested function lists. "{(...)}"
+	Default: 2
+
+*g:rtorrent#methodlist_file*
+	Default: auto
+
+------------------------------------------------------------------------------
+FUNCTIONS                                                   *rtorrent-methods*
+
+                                                      *rtorrent#methods#add()*
+rtorrent#methods#add({id}, {opts})
+
+Optionally may be set to define rules for additional commands.
+>vim
+	call rtorrent#methods#add('my.command', #{
+		\ args: [
+		\   #{contains: ['Group1', 'Group2']},
+		\   #{type: ['string'], repeats: v:true},
+		\ ],
+		\})
+<
+
+                                                  *rtorrent#methods#add_all()*
+rtorrent#methods#add_all({commands}[, {common}])
+
+                                                     *rtorrent#methods#type()*
+rtorrent#methods#type({id}, {contains}[, {repeat}])
+
+==============================================================================
+vim:tw=78:ts=8:ft=help:

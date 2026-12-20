@@ -21,8 +21,8 @@ setlocal comments=n:#,nfb:*,nfb:-,nfb:+,nf:>>>,nf:>>,nf:>
 setlocal commentstring=#\ %s
 
 setlocal iskeyword+=.
+setlocal omnifunc=rtorrent#omnifunc
 setlocal formatexpr=rtorrent#format#expr()
-"setlocal omnifunc=rtorrent#omnifunc()
 
 if get(g:, 'rtorrent_recommended_style', 1)
   setlocal expandtab tabstop=4 sts=-1 shiftwidth=4

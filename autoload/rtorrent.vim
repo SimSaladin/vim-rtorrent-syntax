@@ -1,23 +1,49 @@
 scriptencoding utf-8
 
-if !exists('s:st')
-  let s:st = #{cmds:[], args_cache:{}, cmd_defs:[], known_method_names:[]}
-endif
+let s:st = #{
+      \ cmd_defs: {},
+      \ cmd_default: {},
+      \ arg_types: {},
+      \ args_cache: {},
+      \ }
+
+function! s:st.method_names() abort                                      "{{{
+  if empty(get(self, 'known_method_names'))
+    call rtorrent#methods#import_methodlist()
+  endif
+  return self.known_method_names
+endfunction "}}}
+
+function! s:st.lookupArgCache(ctx, val) abort                            "{{{
+  for [i, x] in items(get(self.args_cache, a:ctx, []))
+    let [v, n] = x
+    if v ==# a:val
+      return n
+    endif
+  endfor
+  return v:none
+endfunction "}}}
+
+function! s:st.putArgCache(ctx, val) abort                               "{{{
+  if !exists('self.args_cache[a:ctx]')
+    let self.args_cache[a:ctx] = []
+  endif
+  let name = $'{a:ctx}Args{self.args_cache[a:ctx]->len() + 1}'
+  let self.args_cache[a:ctx] += [[a:val, name]]
+  return name
+endfunction "}}}
+
+function! s:st.commands() abort                                          "{{{
+  return [self.cmd_default] + self.cmd_defs->values()
+endfunction "}}}
 
 " Groups that have variants for different nested levels, e.g. rtorrentCommand -> rtorrentS1Command
-let s:nested_groups = join([
-      \ 'Command',
-      \ 'CommandComma',
-      \ 'DollarCommand',
-      \ 'ArgumentList',
-      \ ], '\|')
+let s:nested_groups = join([ 'Command\%(\|Eq\|Comma\|DollarEq\)', 'DollarCommand', 'ArgumentList', ], '\|')
 
 let s:nested_string_only_groups = join([
       \ 'P[PDFC]',
-      \ 'BareString',
+      \ 'String\%(\|Eval\|Bare\)',
       \ 'EscapeChar',
-      \ 'String',
-      \ 'StringEval',
       \ 'ObjectList',
       \ ], '\|')
 
@@ -32,24 +58,58 @@ function! rtorrent#init_syn_state() abort                                "{{{
   let new['args_cache'] = {}
   let new['nested'] = rtorrent#GetConfigNested()
   let s:st = new
-  return new
+  return s:st
 endfunction "}}}
 
 
 " Configuration mgmt
 
+function! s:define(name, default) abort                                  "{{{
+  let g:{a:name} = get(g:, a:name, a:default)
+endfunction"}}}
+
+call s:define('rtorrent#syntax_nested_strings', 3)
+call s:define('rtorrent#syntax_nested_braces',  2)
+call s:define('rtorrent#syntax_nested_parens',  4)
+call s:define('rtorrent#syntax_nested_dparens', 3)
+call s:define('rtorrent#syntax_nested_flist',   2)
+
+call s:define('rtorrent#methodlist_file', v:null)
+
+call s:define('rtorrent#syntax_nested_strings_hl', [
+      \ 'String',
+      \ 'Underlined',
+      \ 'ctermfg=5 guifg=#d33682 cterm=undercurl',
+      \])
+call s:define('rtorrent#syntax_nested_braces_hl',  [
+      \ 'ctermfg=135 guifg=#71A100 gui=bold cterm=bold',
+      \ 'ctermfg=133 guifg=#437E00 gui=bold cterm=bold',
+      \])
+call s:define('rtorrent#syntax_nested_parens_hl',  [
+      \ 'ctermfg=167 guifg=#E61052',
+      \ 'ctermfg=4   guifg=#B86B00 gui=bold cterm=bold',
+      \ 'ctermfg=165 guifg=#4544C9 gui=bold cterm=bold',
+      \ 'ctermfg=5   guifg=#B87E00 gui=bold cterm=bold',
+      \])
+call s:define('rtorrent#syntax_nested_dparens_hl', [
+      \ 'ctermfg=5   guifg=#B87E00 gui=bold cterm=bold',
+      \ 'ctermfg=165 guifg=#C82410 gui=bold cterm=bold',
+      \ 'ctermfg=133 guifg=#437E00 gui=bold cterm=bold',
+      \ 'ctermfg=160 guifg=#C21039',
+      \])
+call s:define('rtorrent#syntax_nested_flist_hl',   [
+      \ 'ctermfg=167 guifg=#9600D6 gui=bold cterm=bold',
+      \ 'ctermfg=162 guifg=#82357E gui=bold cterm=bold',
+      \])
+
 function! rtorrent#GetConfigNested() abort                               "{{{
   return #{
-      \ C: get(g:, 'rtorrent_syntax_nested_braces', 2),
-      \ D: get(g:, 'rtorrent_syntax_nested_dparens', 3),
-      \ F: get(g:, 'rtorrent_syntax_nested_flist', 2),
-      \ P: get(g:, 'rtorrent_syntax_nested_parens', 4),
-      \ S: get(g:, 'rtorrent_syntax_nested_strings', 3),
+      \ S: g:rtorrent#syntax_nested_strings,
+      \ C: g:rtorrent#syntax_nested_braces,
+      \ P: g:rtorrent#syntax_nested_parens,
+      \ D: g:rtorrent#syntax_nested_dparens,
+      \ F: g:rtorrent#syntax_nested_flist,
       \}
-endfunction "}}}
-
-function! rtorrent#GetConfigCommands() abort                             "{{{
-  return get(g:, 'rtorrent_syntax_commands', {})
 endfunction "}}}
 
 function! rtorrent#GetProp(self, obj, key, def) abort                    "{{{
@@ -63,7 +123,6 @@ function! rtorrent#GetProp(self, obj, key, def) abort                    "{{{
   endif
 endfunction "}}}
 
-
 " Syntax utils
 
 function! rtorrent#NestedSyntaxKeys(except = '^$') abort                 "{{{
@@ -72,12 +131,12 @@ function! rtorrent#NestedSyntaxKeys(except = '^$') abort                 "{{{
   return ks
 endfunction "}}}
 
-function! rtorrent#nestrange(key=v:none, S=v:true, fixed={}) abort       "{{{
+function! rtorrent#nestrange(key=v:none, S=v:true) abort                 "{{{
   let nested = rtorrent#GetConfigNested()
   let res = []
-  for S in a:S ? range(1, nested.S) : [get(fixed, 'S', 1)]
+  for S in a:S ? range(1, nested.S) : [1]
     let res += [#{S: S}]
-    for k in type(a:key) == v:t_none ? rtorrent#NestedSyntaxKeys('^S$') : flatten([a:key])
+    for k in type(a:key) == v:t_none ? rtorrent#NestedSyntaxKeys('S') : flatten([a:key])
       for v in range(2, nested[k])
         let res += [{'S': S, k: v}]
       endfor
@@ -89,13 +148,13 @@ endfunction "}}}
 function! rtorrent#nested(nest, group = '') abort                        "{{{
   let nested = rtorrent#GetConfigNested()
   let group = 'rtorrentS' .. min([get(a:nest, 'S', 1), nested.S])
-  for k in rtorrent#NestedSyntaxKeys('^S$')
+  for k in rtorrent#NestedSyntaxKeys('S')
     let lvl = (get(a:nest, k, 1) - 1) % nested[k] + 1
     if lvl > 1
       let group ..= k .. lvl
     endif
   endfor
-  return group .. substitute(a:group, '^rtorrent\%(S\d\+\)\?', '', '')
+  return group .. substitute(a:group, '^rtorrent', '', '')
 endfunction "}}}
 
 function! rtorrent#nestedGroups(nest, xs) abort                          "{{{
@@ -113,68 +172,46 @@ function! rtorrent#nestedGroups(nest, xs) abort                          "{{{
   endfor
 
   return map((type(a:xs) == v:t_list ? a:xs->copy() : [a:xs]), { _, v ->
-        \ (!empty(key) && v ==# ('rtorrentP'..key)) ? substitute(v, '^rtorrent', prefix, '') :
-        \ (v =~# '^@\?rtorrent\%(' .. s:nested_string_only_groups .. '\)$') ? substitute(v, 'rtorrent', prefixS, '') :
-        \ (v =~# '^@\?rtorrent\%(' .. s:nested_groups .. '\)$') ? substitute(v, 'rtorrent', prefix, '') :
+        \ (!empty(key) && v ==# $'rtorrentP{key}')
+        \ ? substitute(v, 'rtorrent', prefix, '') :
+        \ (v =~# $'^@\?rtorrent\%({s:nested_string_only_groups}\)$')
+        \ ? substitute(v, 'rtorrent', prefixS, '') :
+        \ (v =~# $'^@\?rtorrent\%({s:nested_groups}\)$')
+        \ ? substitute(v, 'rtorrent', prefix, '') :
         \ v })
 endfunction "}}}
 
+" Complete
 
-" Method stuff
-
-function! rtorrent#add_method(id, opts) abort                            "{{{
-  let x = type(a:opts) == v:t_list ? #{args: a:opts} : a:opts
-  if !exists('x.id')
-    let x['id'] = a:id
-  endif
-  if !exists('x.pattern')
-    let x['pattern'] = a:id
-  endif
-  call map(x.args, {_, x -> s:validateMethodArg(x) })
-  let s:st.cmd_defs += [x]
-endfunction "}}}
-
-function! s:validateMethodArg(x) abort "{{{
-  let x = type(a:x) == v:t_dict ? a:x : #{type: a:x}
-  let type = get(x, 'type', 'default')
-  let conf = get(s:st.arguments, type)
-  if !empty(conf)
-    let x['type'] = type
-    let x['contains'] = conf
+function! rtorrent#omnifunc(findstart, base) abort                       "{{{
+  if a:findstart
+    " locate the start of the word
+    let line = getline('.')
+    let start = col('.') - 1
+    while start > 0 && line[start - 1] =~ '\k'
+      let start -= 1
+    endwhile
+    return start
   else
-    echomsg x
-    throw "Error: no type configuration for type: " .. get(x, 'type')
+    " find match matching with "a:base"
+    let res = []
+    for m in s:st.method_names()
+      if m =~ '^' .. a:base
+        let cdef = get(s:st.cmd_defs, m)
+        if !empty(cdef)
+          let args = join(cdef.args->copy()->map({_,x -> x.type .. (get(x,'repeat') ? '(*)' : '')}), ', ')
+          call add(res, #{
+                \ word: m,
+                \ abbr: m,
+                \ menu: args,
+                \ info: $'{m} = {args}' .. "\n\n" .. $'(group: {get(cdef, 'group', '(n/a)')})',
+                \ kind: 'm',
+                \})
+        else
+          call add(res, m)
+        endif
+      endif
+    endfor
+    return res
   endif
-  return x
-endfunction "}}}
-
-function! rtorrent#add_methods(common, commands) abort                   "{{{
-  for [k, v] in items(a:commands)
-    let x = a:common->copy()
-    if type(v) == v:t_dict
-      call extend(x, v)
-    elseif type(v) == v:t_list
-      let x['args'] = v
-    endif
-    call rtorrent#add_method(k, x)
-  endfor
-endfunction "}}}
-
-function! rtorrent#lookupArgCache(ctx, val) abort                        "{{{
-  for [i, x] in items(get(s:st.args_cache, a:ctx, []))
-    let [v, n] = x
-    if v ==# a:val
-      return n
-    endif
-  endfor
-  return v:none
-endfunction "}}}
-
-function! rtorrent#putArgCache(ctx, val) abort                           "{{{
-  if !exists('s:st.args_cache[a:ctx]')
-    let s:st.args_cache[a:ctx] = []
-  endif
-  let name = a:ctx .. 'Args' .. (s:st.args_cache[a:ctx]->len() + 1)
-  let s:st.args_cache[a:ctx] += [[a:val, name]]
-  return name
 endfunction "}}}
