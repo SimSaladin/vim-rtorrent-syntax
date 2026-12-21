@@ -98,12 +98,15 @@ print = \
   ))
 
 # branch
-branch = (foobar), false=, ((view.sort_current, "active", "greater=d.up.rate="))
+branch = "string.equals=$ui.current_view=, ratio, stopped", \
+    "ui.column.show=922", "ui.column.hide=922"
+
 branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")), \
     ((method.set_key, event.view.show, ~ratio_toggle, \
         "branch = \"string.equals=$ui.current_view=, ratio, stopped\", \
-            ui.column.show=922, ui.column.hide=922" \
+            \"ui.column.show=922\", ui.column.hide=922" \
     ))
+
 branch = string.equals=123, ""
 foo = asdf, ((do, "branch = \"orucoehur=xyz\", \"print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = orucoehur=xyz, print=(cat,foobar)\""))
@@ -135,7 +138,7 @@ method.insert = multiline, \
   simple|const|private|multi, \
   ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
 method.insert = bar, simple|private, \
-     "cat = \"find \", (cfg.logs),\
+     "cat = \"find \", (cfg.logs), \
             \" -daystart \\\"xyzbrfgc\\\"-type f -name '*.\", (argument.0), \"'\",\
             \" -mtime +\", (argument.1),\
             \" -exec nice \", (argument.2), \" '{}' ';'\""

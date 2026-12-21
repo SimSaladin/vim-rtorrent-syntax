@@ -19,8 +19,8 @@ endfunction "}}}
 
 function! rtorrent#init_syn_state() abort                                "{{{
   let new = s:st->copy()
+  let new['nested'] = rtorrent#config#syntax_values()
   let new['args_cache'] = {}
-  let new['nested'] = rtorrent#GetConfigNested()
   let s:st = new
   return s:st
 endfunction "}}}
@@ -57,18 +57,19 @@ endfunction "}}}
 
 " Configuration mgmt
 
+" Variables (defaults)                                                    {{{1
+
 function! s:define(name, default) abort                                  "{{{
   let g:{a:name} = get(g:, a:name, a:default)
 endfunction"}}}
 
-" Variables (defaults)                                                    {{{1
+call s:define('rtorrent#methodlist_file', v:null)
+
 call s:define('rtorrent#syntax_nested_strings', 3)
 call s:define('rtorrent#syntax_nested_braces',  2)
 call s:define('rtorrent#syntax_nested_parens',  4)
 call s:define('rtorrent#syntax_nested_dparens', 3)
 call s:define('rtorrent#syntax_nested_flist',   2)
-
-call s:define('rtorrent#methodlist_file', v:null)
 
 call s:define('rtorrent#syntax_strings_highlight', [
       \ #{linksto: 'String'},
@@ -127,24 +128,14 @@ function! rtorrent#hldefine(prefix, defs, limit, auto=v:none) abort             
   endfor
 endfunction "}}}
 
-function! rtorrent#GetConfigNested() abort                               "{{{
-  return #{
-      \ S: g:rtorrent#syntax_nested_strings,
-      \ C: g:rtorrent#syntax_nested_braces,
-      \ P: g:rtorrent#syntax_nested_parens,
-      \ D: g:rtorrent#syntax_nested_dparens,
-      \ F: g:rtorrent#syntax_nested_flist,
-      \}
-endfunction "}}}
-
 function! rtorrent#NestedSyntaxKeys(except = '^$') abort                 "{{{
-  let ks = rtorrent#GetConfigNested()->keys()
+  let ks = rtorrent#config#syntax_values()->keys()
   call filter(ks, {_, x -> x =~# a:except ? v:false : v:true})
   return ks
 endfunction "}}}
 
 function! rtorrent#nestrange(key=v:none, S=v:true) abort                 "{{{
-  let nested = rtorrent#GetConfigNested()
+  let nested = rtorrent#config#syntax_values()
   let res = []
   for S in a:S ? range(1, nested.S) : [1]
     let res += [#{S: S}]
@@ -161,7 +152,7 @@ function! rtorrent#nestrange(key=v:none, S=v:true) abort                 "{{{
 endfunction "}}}
 
 function! rtorrent#nested(nest, group = '') abort                        "{{{
-  let nested = rtorrent#GetConfigNested()
+  let nested = rtorrent#config#syntax_values()
   let str = 'S' .. min([get(a:nest, 'S', 1), nested.S])
   for k in rtorrent#NestedSyntaxKeys('S')
     let lvl = (get(a:nest, k, 1) - 1) % nested[k] + 1
