@@ -2,13 +2,12 @@
 " First Created: 17 Dec 2026
 " Original Author: Samuli Thomasson <samuli.thomasson@pm.me>
 " ==============================================================================
-
 scriptencoding utf-8
 
 let s:st = rtorrent#_get_state()
 
 " Method arguments info for syntax etc.
-function! s:type(id, contains, repeat=v:false) abort                                     "{{{
+function! s:type(id, contains, repeat=v:false) abort                     "{{{
   let s:st.arg_types[a:id] = #{contains: a:contains, repeat: a:repeat}
 endfunction "}}}
 
@@ -78,31 +77,36 @@ function! rtorrent#methods#import_methodlist(file=v:none) abort          "{{{
   return v:true
 endfunction "}}}
 
-function! rtorrent#methods#type(id, contains, repeat=v:none) abort "{{{
+function! rtorrent#methods#type(id, contains, repeat=v:none) abort       "{{{
   call s:type(a:id, a:contains, a:repeat)
 endfunction "}}}
 
+" Default argument type definitions                                       {{{1
 " List of syntax groups for an argument when no command-specific config exists.
-call s:type('default', ['rtorrentContinue', '@rtorrentLiteral', 'rtorrentString'])
-call s:type('value', ['rtorrentNumber'])
-call s:type('boolean', ['rtorrentBool'])
-call s:type('number', ['rtorrentNumber'])
+call s:type('default',  ['rtorrentContinue', '@rtorrentLiteral', 'rtorrentString'])
+call s:type('value',    ['rtorrentNumber'])
+call s:type('boolean',  ['rtorrentBool'])
+call s:type('number',   ['rtorrentNumber'])
 call s:type('interval', ['rtorrentInterval'])
-call s:type('time', ['rtorrentTime'])
+call s:type('time',     ['rtorrentTime'])
 " stringy argument; may or may not have begin/end delimiters ('"..."').
-call s:type('string', ['rtorrentString', 'rtorrentStringBare'])
+call s:type('string',   ['rtorrentString', 'rtorrentStringBare'])
+call s:type('strings',  ['rtorrentString', 'rtorrentStringBare'], v:true)
 " stringy command (method call)
-call s:type('cmd', ['rtorrentStringEval', 'rtorrentCommandEq'])
-call s:type('cmds', ['rtorrentStringEval', 'rtorrentCommandEq'], v:true)
+call s:type('cmd',      ['rtorrentStringEval', '@rtorrentCommandEqList'])
+call s:type('cmds',     ['rtorrentStringEval', '@rtorrentCommandEqList'], v:true)
 " method name as argument to e.g. method.insert
 call s:type('method_name', ['rtorrentMethodNameArg'])
 " method type, e.g. method.insert
 call s:type('method_type', ['rtorrentType', 'rtorrentTypeDelimiter'])
 " String argument that is a keyboard key reference, e.g. "&", "^G", "0123", "...", etc.
-call s:type('bind_key', ['rtorrentCtrlChar', 'rtorrentOctalKey', 'rtorrentEscapeChar', 'rtorrentStringKey'])
+call s:type('bind_key',    ['rtorrentCtrlChar', 'rtorrentOctalKey', 'rtorrentEscapeChar', 'rtorrentStringKey'])
+
+" Default method definitions                                              {{{1
 
 " catch-all default
-call rtorrent#methods#add('_', #{pattern: '\h\k*', regex: v:true, args: [#{repeat: v:true}]})
+call rtorrent#methods#add('_',
+      \ #{pattern: '\h\k*', regex: v:true, args: [#{repeat: v:true}]})
 
 call rtorrent#methods#add_all({
       \ 'print':    [#{type: 'string', repeat: v:true}],
@@ -121,27 +125,24 @@ call rtorrent#methods#add_all({
       \ 'compare':  ['string', 'cmds'],
       \ })
 
-call rtorrent#methods#add('argument.{0,1,2,3,4}', [])
+call rtorrent#methods#add('argument.{0,1,2,3,4}', #{
+      \ args: [],
+      \ group: 'Argument',
+      \ })
 
 call rtorrent#methods#add('math.{add,sub,mul,div,mod,min,max,cnt,avg,med}', #{
       \  args: [#{repeat: v:true, type: 'string|value'}],
-      \})
-
-call rtorrent#methods#add('d.multicall2', ['string', 'cmds'])
-
-call rtorrent#methods#add('f.multicall', ['string', 'string', 'cmds'])
-
-call rtorrent#methods#add('p.multicall', ['string', 'cmds'])
-
-call rtorrent#methods#add('t.multicall', ['string', 'cmds'])
+      \ })
 
 call rtorrent#methods#add('d.{hash,name,base_path,base_filename,load_date}', ['string'])
-
+call rtorrent#methods#add('d.multicall2', ['string', 'cmds'])
+call rtorrent#methods#add('f.multicall', ['string', 'string', 'cmds'])
+call rtorrent#methods#add('p.multicall', ['string', 'cmds'])
+call rtorrent#methods#add('t.multicall', ['string', 'cmds'])
 call rtorrent#methods#add_all({
       \ 'execute.{throw,nothrow,capture,capture_nothrow}{,.bg}': [#{repeat: v:true, type: 'string'}],
       \ 'lua.execute{,.str}': ['string'],
       \})
-
 call rtorrent#methods#add_all({
       \ 'method.insert':        ['method_name', 'method_type', 'value|cmd'],
       \ 'method.insert.value':  ['method_name', 'value'],
@@ -156,11 +157,22 @@ call rtorrent#methods#add_all({
       \ 'method.redirect':      ['method_name', 'method_name'],
       \ 'method.erase':         ['method_name'],
       \ })
-
-" "view.filter_on = STRING[, STRING[, ...]"
 call rtorrent#methods#add('view.filter', ['string', 'cmds'])
 call rtorrent#methods#add('view.sort', ['string', 'value'])
 call rtorrent#methods#add('view.sort_{new,current}', ['string', 'cmds'])
 
 " pyro.* (rtorrent-ps/pyroscpe only)
 call rtorrent#methods#add('pyro.bind_key', ['string', 'bind_key', 'cmd'])
+
+" string functions
+" https://github.com/rakshasa/rtorrent/blob/master/doc/manual/string_functions.md
+call rtorrent#methods#add('string.length', ['string'])
+call rtorrent#methods#add('string.equals', ['string', 'strings'])
+call rtorrent#methods#add('string.{starts_with,ends_with}', ['string', 'strings'])
+call rtorrent#methods#add('string.{contains,contains_i}', ['string', 'strings'])
+call rtorrent#methods#add('string.substr', ['string', 'value','value','string'])
+call rtorrent#methods#add('string.split', ['string', 'string'])
+call rtorrent#methods#add('string.join', ['string', 'default'])
+call rtorrent#methods#add('string.{lpad,rpad}', ['string', 'value','value'])
+call rtorrent#methods#add('string.{strip,lstrip,rstrip}', ['string', 'strings'])
+call rtorrent#methods#add('string.{map,replace}', ['string', 'default']) " XXX: {old, new}, ...

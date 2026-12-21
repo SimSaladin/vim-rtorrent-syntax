@@ -52,6 +52,9 @@ VARIABLES                                                 *rtorrent-variables*
 *g:rtorrent#methodlist_file*
 	Default: auto
 
+*g:rtorrent#syntax_nested_{strings,braces,parens,dparens,flist}_hl*
+	Configure the highlight colors for rainbow parens & strings.
+
 ------------------------------------------------------------------------------
 FUNCTIONS                                                   *rtorrent-methods*
 
@@ -71,8 +74,23 @@ Optionally may be set to define rules for additional commands.
                                                   *rtorrent#methods#add_all()*
 rtorrent#methods#add_all({commands}[, {common}])
 
+Add many methods at once:
+>vim
+	call rtorrent#methods#add_all({
+		\ 'foo.bar': { ... },
+		\ 'foo.bar.baz': { ... },
+		\}, {
+		\  'args': [],
+		\ })
+
+
                                                      *rtorrent#methods#type()*
 rtorrent#methods#type({id}, {contains}[, {repeat}])
+
+Define a new type to be used to configure methods' arguments. 
+>vim
+	call rtorrent#methods#type('path', ['rtorrentString'])
+<
 
 ==============================================================================
 vim:tw=78:ts=8:ft=help:

@@ -18,10 +18,10 @@ network.listen.port.random.set = no
 
 # 2. String literals
 
-print = "s: \"a2 \\\"a3 third level (\\\\\\\\) \\\" ... \"  ..."
-print = "e: \f 1 \"\2 \\\22\" 1 \"\\\" a3 \\\2 \\\\\\\3 \\\"\""
-print = "n: \\", "\\\\", "\\\\\\"
-print = "n: \"2\" 1 \\\"1\" 2 \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
+print = "1:\\> \"2\\\\> \\\"3\\\\\\\\> third level \\\"...\"..."
+print = "e:\f1 \"2\\\f2\\\x>2\" 1 \"2\\\"3\\\\\\\3_\\\\\\\3\\\"\""
+print = "n:\\", "\\\\", "\\\\\\"
+print = "n:\"2\" 1 \\\"1\" 2 \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
 cat = {"1\"2\\\\2\\\\\\\"2\\\"3\\\\\\\?3\\\\\\\\\\\\\\\"3\\\"2\"1"}
 # end unmatched nested quotes
 cat = {"1\"2", "1"}
@@ -32,8 +32,8 @@ print = \(, \), foobar\((aoeu , \)), \{, \}, \({, 0
 print = "foobar, \"2,\\\\", \\\"3\\\"\""
 do = "print=\"2 \\\( inner \\\"_\""
 do = "do=\"print=s3\""
-d.hash=a\,b
-do="d.hash=a\\,b"
+do = "d.hash=a\\,b"
+d.hash = a\,b
 
 # 3. Braces & parentheses
 
@@ -64,9 +64,16 @@ print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", argument
 print=one\;\\\;two,"q;\;-";end
 print = "1,$ cat = foo, $foobar=bar, $cat=(cat,foobar\\\;aoe)\; END"
 
+# 3 separet prints;
+do = "print=one;print=two\;print=three"
+# One single print "one;two"
+do = "print=one\\\;two,\"\x \\\;3\""
+do = "print=one\\;two"
+
 # should not split the cats:
-do = "cat=abcd \\; cat = hello \\\; cat=c \\\\\\; cat=c"
-do = "do=\"cat=a \\\\; cat=b \\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\""
+do = "cat=abcd \\\; cat = hello \\\; cat=c \\\\\\; cat=c"
+do = "do=\"cat=a \\\\\\\; cat=b \\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\""
+do = "do=\"cat=\\\"-\\\\\\\\;cat=b\\\";cat=\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\\\"\""
 
 # 4.2 interpolation
 
@@ -93,10 +100,10 @@ print = \
 # branch
 branch = (foobar), false=, ((view.sort_current, "active", "greater=d.up.rate="))
 branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")), \
-  ((method.set_key, event.view.show, ~ratio_toggle, \
+    ((method.set_key, event.view.show, ~ratio_toggle, \
         "branch = \"string.equals=$ui.current_view=, ratio, stopped\", \
-            ui.column.show=922, ui.column.hide=922"\
-  ))
+            ui.column.show=922, ui.column.hide=922" \
+    ))
 branch = string.equals=123, ""
 foo = asdf, ((do, "branch = \"orucoehur=xyz\", \"print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = orucoehur=xyz, print=(cat,foobar)\""))
@@ -142,14 +149,14 @@ method.insert = multi, simple|const|private|multi, ((foobar))
 method.insert = pyro.log_rotate, multi|rlookup|static, "$foo="
 
 # set_key
-method.set_key = ui.column.render, "135:1:✰ ",\
+method.set_key = ui.column.render, "135:1:✰ ", \
     ((string.map, ((cat, ((d.priority)))), {0, "✖ "}, {1, "⇣ "}, {2, "  "}, {3, "⇡ "}))
 
 # schedule
 schedule = identifier, 12, 20, ((do, \
     ((view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}")), \
     ((view.sort, "active"))))
-schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, ((cat, 1000M)) ))
+schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, ((cat, 1000M))))
 
 # execute.*
 execute.nothrow = sh, -c, "foobar", bazy
@@ -157,23 +164,42 @@ execute.nothrow = sh, -c, "foobar", bazy
 # lua.execute
 lua.execute = foobar.baz
 
-
 # Keys
-pyro.bind_key = char,    & ! ~ ] | [, ""
-pyro.bind_key = char,    ) ,
-pyro.bind_key = char,    } , x
-pyro.bind_key = ctrl,    ^G ^@,
-pyro.bind_key = oct,     2000,
-pyro.bind_key = charE,   \,     ,
-pyro.bind_key = charE,   \\     ,
-pyro.bind_key = charE,   \"     ,
-pyro.bind_key = charE,   \(     ,
-pyro.bind_key = qchar,   "#"    ,
-pyro.bind_key = qctrl,   "^G"   ,
-pyro.bind_key = qoct,    "2000" ,
-pyro.bind_key = qcharE,  "\x\\" ,
+pyro.bind_key = char, & ! ~ ] | [, ""
+pyro.bind_key = char,),
+pyro.bind_key = char, }, x
+pyro.bind_key = ctrl, ^G ^@,
+pyro.bind_key = oct, 2000,
+pyro.bind_key = charE, \,,
+pyro.bind_key = charE, \\,
+pyro.bind_key = charE, \",
+pyro.bind_key = charE, \(,
+pyro.bind_key = qchar, "#",
+pyro.bind_key = qctrl, "^G",
+pyro.bind_key = qoct, "2000",
+pyro.bind_key = qcharE, "\x\\",
 
 # view.filter.*
 view.filter = indemand, ((d.is_open))
 view.filter_on = string, "foobar\"xyz,\"  baz", string
 
+branch = (cat), {(do, \
+    ((method.set_key = pyro.print_help, !10handbook, ((print, ((cat, \
+        "rTorrent Handbook            http://rtorrent-docs.readthedocs.io/")))))), \
+    ((method.set_key = pyro.print_help, !10wiki, ((print, ((cat, \
+        "rTorrent Wiki                https://github.com/rakshasa/rtorrent/wiki")))))), \
+    ((method.set_key = pyro.print_help, !20pyrocore, ((print, ((cat, \
+        "pyrocore Manual (rtcontrol)  https://pyrocore.readthedocs.io/")))))), \
+    ((do, \
+        "pyro.view.collapsed.toggle = active", \
+        "pyro.view.collapsed.toggle = complete", \
+        "pyro.view.collapsed.toggle = hashing", \
+        "pyro.view.collapsed.toggle = incomplete", \
+        "pyro.view.collapsed.toggle = leeching", \
+        "pyro.view.collapsed.toggle = main", \
+        "pyro.view.collapsed.toggle = name", \
+        "pyro.view.collapsed.toggle = seeding", \
+        "pyro.view.collapsed.toggle = started", \
+        "pyro.view.collapsed.toggle = stopped" \
+        )), \
+    )}

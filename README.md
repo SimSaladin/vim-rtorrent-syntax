@@ -10,7 +10,9 @@ This plugin implements syntax highlighting for modern `rtorrent.rc`. Includes:
 - Folding by the way of `foldmethod=syntax` (enabled automatically).
 - Indentation by the way of a custom `indentexpr` (enabled automatically).
 - Further links:
-  - [Standard rtorrent methods](https://github.com/rakshasa/rtorrent/wiki/Command%E2%80%90Reference%E2%80%90Complete#dynamic-method-commands-method)
+  - [Standard rtorrent
+     methods](https://github.com/rakshasa/rtorrent/wiki/Command%E2%80%90Reference%E2%80%90Complete#dynamic-method-commands-method)
+  - <https://dustri.org/b/a-simple-script-to-benchmarkexercise-vim-syntax-highlighting.html>
 
 ## Screenshot
 

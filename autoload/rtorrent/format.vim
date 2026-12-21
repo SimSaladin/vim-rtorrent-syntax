@@ -1,6 +1,5 @@
 " ==============================================================================
 " ~/vim-rtorrent-syntax/autoload/rtorrent/format.vim
-" Description: a
 " First Created: 17 Dec 2026
 " Original Author: Samuli Thomasson <samuli.thomasson@pm.me>
 " ==============================================================================
@@ -8,7 +7,8 @@ scriptencoding utf-8
 
 let s:indent_syntax_groups = join([
       \ 'rtorrentStatement',
-      \ 'rtorrentS\d\+[A-Z0-9]*\%(P[CPDF]\|String\|StringEval\)',
+      \ 'rtorrentS\d\+[A-Z0-9]*P[CPDF]',
+      \ 'rtorrentS\d\+[A-Z0-9]*String\%(Eval\)\?',
       \], '\|')
 
 " script-local names
@@ -40,7 +40,12 @@ function! rtorrent#format#indentexpr(line = v:lnum) abort                "{{{
   endif
   " Increase indent by the previous line's nesting difference
   let stack0 = s:getSynStack(a:line - 1, 1)
-  let ind += (stackEnd->len() - stack0->len()) * shiftwidth()
+  let diff = stackEnd->len() - stack0->len()
+  if diff > 1
+    let ind += shiftwidth()
+  else
+    let ind += (stackEnd->len() - stack0->len()) * shiftwidth()
+  endif
   " Add to indent current line's nesting difference, if it seems it would
   " decrease the indent level
   if getline(a:line) =~# '^\s*[)}]'
@@ -52,7 +57,6 @@ function! rtorrent#format#indentexpr(line = v:lnum) abort                "{{{
 endfunction"}}}
 
 function! rtorrent#format#expr() abort                                   "{{{
-  " TODO does not do anything interesting yet
   if mode() =~# '[iR]'
     return -1
   endif
@@ -63,16 +67,51 @@ function! rtorrent#format#expr() abort                                   "{{{
   setlocal nofoldenable
 
   let top = v:lnum
-  let bottom = v:lnum
+  let bottom = v:lnum + v:count
   let lines_old = getline(top, bottom)
   let tries = 1 " TODO
   let textwidth = &l:textwidth == 0 ? 79 : &l:textwidth
 
-  "while tries > 0
-  "  " Format the range of lines...
-  "  "silent! execute printf('normal! %sG=%sG', top+1, bottom)
-  "endwhile
+  let savefexpr = &l:formatexpr
+  setlocal formatexpr=
 
+  let cstart = -1
+  for ln in range(top, bottom)
+    if getline(ln) =~# '^\s*#'
+      if cstart == -1
+        let cstart = ln
+      endif
+      continue
+
+    elseif getline(ln) =~# '\S'
+      let new = getline(ln)
+      " one space before line continuation
+      let new = substitute(new, '\s*\\$', ' \\', '')
+      " space around top-level "="
+      let new = substitute(new, '^\(\h\k*\)\s*=\s*', '\1 = ', '')
+      " no space before comma, one space after
+      let new = substitute(new, '\(,\)\s\+', '\1 ', 'g')
+      let new = substitute(new, '\s\+\(,\)', '\1', 'g')
+      " no space right after/before parentheses
+      let new = substitute(new, '\(((\|{(\|(\)\s\+', '\1', 'g')
+      let new = substitute(new, '\s\+\())\|)}\|)\)', '\1', 'g')
+      call setline(ln, new)
+    endif
+
+    " Handle comment section
+    if cstart > 0
+      exe 'normal!' cstart .. 'G' .. 'gq' .. (ln - 1) .. 'G'
+      let cstart = -1
+    endif
+  endfor
+
+  " re-indent
+  exe 'normal!' top .. 'G=' .. bottom .. 'G'
+
+  " Handle comment section
+  if cstart > 0
+    exe 'normal!' cstart .. 'G' .. 'gq' .. bottom .. 'G'
+  endif
 
   " Restore fold & view
   let &l:foldenable = foldenable
@@ -81,6 +120,7 @@ function! rtorrent#format#expr() abort                                   "{{{
   " Set cursor
   execute 'normal!' bottom .. 'G^'
 
+  let &l:formatexpr = savefexpr
   if tries == 0
     silent! undo
     throw 'Formatting of selected text failed!'
