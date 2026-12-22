@@ -8,11 +8,14 @@ scriptencoding utf-8
 if exists('b:current_syntax')
   finish
 endif
+
 " Reset and save compatible                                               {{{1
 let s:cpo_save = &cpoptions
 set cpoptions&vim
 "}}}1
+
 " Configure the syntax foldmethod                                         {{{1
+
 syn foldlevel minimum
 
 " Define keyword characters for syntax                                    {{{1
@@ -22,30 +25,21 @@ syn iskeyword @,48-57,192-255,_,.
 
 " Load plugin settings                                                    {{{1
 
-" TODO remove, for debugging....
-let g:rtorrent#syntax_nested_strings = 3 " 3
-let g:rtorrent#syntax_nested_parens  = 4 " 4
-let g:rtorrent#syntax_nested_dparens = 3 " 3
-let g:rtorrent#syntax_nested_braces  = 2 " 2
-let g:rtorrent#syntax_nested_flist   = 2 " 2
-let g:folding_parens  = 1
-let g:folding_strings = 0
-
 let s:state = rtorrent#init_syn_state()
 
 " Groups that have variants for different nested levels, e.g. rtorrentCommand -> rtorrentS1Command
-let s:state['nested_groups'] = join([
-      \ 'ArgumentList',
-      \ 'Command\%(\|Eq\|DollarEq\)',
-      \ 'DollarCommand',
-      \], '\|')
+let s:state['nested_groups'] =
+      \ join(['ArgumentList', 'ObjectList', '\(Begin\|\)DollarCommand', 'Command[A-Z][A-Za-z]*'], '\|')
 
-let s:state['nested_groups_string_only'] = join([
-      \ 'ObjectList',
-      \ 'P[PDFC]',
-      \ 'String\%(\|Eval\|Bare\)',
-      \ 'EscapeChar',
-      \], '\|')
+" Groups which only have variants for "S?" and no "S?C?", "S?P?" etc.
+let s:state['nested_groups_string_only'] =
+      \ join(['EscapeChar', 'String', 'StringEval', 'StringBare', 'P[PDFC]'], '\|')
+
+" Keep track which syntax groups have been applied in this instance
+let s:loaded_groups = {}
+
+" For statistics
+let b:rtorrent_syntax_cache_hits = 0
 
 " Booleans                                                                {{{1
 
@@ -93,174 +87,206 @@ com! -nargs=* SynNested  call s:run_nested(<q-args>)
 com! -nargs=* SynNestedS call s:run_nested_string(<q-args>)
 
 function! s:run_nested(args) abort                                       "{{{
-  let [_0, syncmd, group, tail; _] = matchlist(a:args, '^\(.\{-}\) \(rtorrent\S*\) \(.*\)')
-  let opts = []
-  let mopts = {}
-  for opt in tail->split(' ')
+  let [_0, cmd, arg1, argsN; _] = matchlist(a:args, '^\(.\{-}\) \(rtorrent\S*\) \(.*\)')
+  let optsl = []
+  let optsm = {}
+  for opt in argsN->split(' ')
     if opt =~# '^\(contains\|nextgroup\|add\|remove\)='
       let [_, k, v; _] = matchlist(opt, '^\(\S\{-}\)=\(.*\)')
-      let mopts[k] = get(mopts, k, []) + v->split(',')
+      let optsm[k] = get(optsm, k, []) + v->split(',')
     else
-      let opts += [opt]
+      let optsl += [opt]
     endif
   endfor
   for nest in rtorrent#nestrange()
-    exe syncmd rtorrent#nested(nest, group) join(rtorrent#nested_template(nest, opts), ' ')
-          \ mopts->items()->map({_0, x -> $'{x[0]}={join(rtorrent#nestedGroups(nest, x[1]), ',')}'})->join(' ')
+    exe cmd rtorrent#nested(nest, arg1)
+          \ join(rtorrent#nested_template(nest, optsl), ' ')
+          \ optsm->items()->map({_,x -> $'{x[0]}={join(rtorrent#nestedGroups(nest, x[1]),',')}'})->join(' ')
   endfor
 endfunction"}}}
+
 function! s:run_nested_string(args) abort                                "{{{
+  " all instances of placeholders replaced in input command line:
+  "
+  "   {SLEVEL}     nesting level (number)
+  "   {NEXTLEVEL}  next nesting level (number), e.g. SLEVEL+1
+  "
+  "   {NEST}       dept infix string for syntax group names; rtorrent{NEST}Me
+  "
+  "   `[v|...|]    replaced by the result of eval()'ing the string contained
+  "   !$!...!$$!
   for nest in rtorrent#nestrange('S')
-    let subs = #{
-          \ SLEVEL:    nest.S,
-          \ NEXTLEVEL: nest.S + 1,
-          \ DELIM:     s:escN((1<<(nest.S-1))-1) .. '"',
-          \ CHARESC:   $'{s:escN((1<<nest.S)-1)}.',
-          \}
     let cmd = a:args
+    let subs = #{
+          \ SLEVEL: nest.S,
+          \ NEST: $'S{nest.S}',
+          \ NEXTLEVEL: nest.S + 1,
+          \ }
     for [k, v] in subs->items()
-      let cmd = substitute(cmd, '{' .. k .. '}', escape(v, '\'), 'g')
+      let cmd = substitute(cmd, $'{{{k}}}', escape(v, '\'), 'g')
     endfor
+    while v:true
+      let match = matchlist(cmd, '^\(\_.\{-}\)'..'`\[v|'..'\(\_.\{-}\)'..'|\]'.. '\(.*\)$')
+      if empty(match)
+        break
+      endif
+      let [_, a, r, b; _] = match
+      let cmd = a .. eval(r) .. b
+    endwhile
     exe cmd
   endfor
 endfunction"}}}
 
 " Utility functions                                                       {{{1
 function! s:mkRegionWith(name, opts) abort                               "{{{
-  let options = []
-  for [k, v] in items(get(a:opts, 'options', {}))
-    if v
-      let options += [k]
-    endif
-  endfor
-  for pat in get(a:opts, 'patterns', [])
-    let excludenl = get(pat, 'excludenl', 0)
-    let m         = get(pat, 'matchgroup', 'NONE')
-    let m         = empty(m) ? 'NONE' : m
-    let s = $'matchgroup={m}'
-    for k in ['start', 'skip', 'end']
-      let v = get(pat, k, v:null)
-      if !empty(v)
-        if excludenl && k == 'end'
-          let s ..= ' excludenl'
-        endif
-        if type(v) == v:t_string
-          let s ..= $' {k}=/{v}/'
-        elseif type(v) == v:t_list
-          let s ..= $' {k}=/{v[0]}/{join(v[1:], ',')}'
-        else
-          let s ..= $' {k}=//TODO'
-        endif
-      endif
-    endfor
-    let options += [s]
-  endfor
+  let cmd = 'syn region ' .. a:name
+        \ .. get(a:opts, 'options', {})->map({k,v -> v ? (' ' .. k) : ''})->values()->join()
   for opt in ['contains', 'nextgroup']
     let v = get(a:opts, opt, [])
     if !empty(v)
-      let options += [$'{opt}={type(v) == v:t_string ? v : join(v, ',')}']
+      let cmd ..= $' {opt}={type(v) == v:t_string ? v : join(v, ',')}'
     endif
   endfor
-  execute 'syn region' a:name join(options, ' ')
+  "
+  for pat in get(a:opts, 'patterns', [])
+    let matchgrp  = get(pat, 'matchgroup')
+    let excludenl = get(pat, 'excludenl', 0)
+    let cmd ..= $' matchgroup={empty(matchgrp) ? 'NONE' : matchgrp}'
+    for k in ['start', 'skip', 'end']
+      let v = get(pat, k, v:null)
+      if !empty(v)
+        let cmd ..= excludenl && k == 'end' ? ' excludenl' : ''
+        let cmd ..= type(v) == v:t_string ? $' {k}=/{v}/' : type(v) == v:t_list ? $' {k}=/{v[0]}/{join(v[1:], ',')}' : '!!unknown'
+      endif
+    endfor
+  endfor
+  execute cmd
+  return cmd
 endfunction "}}}
 
 " TODO: transparent?
 function! s:mkNestedParens(type, start, end, contains) abort             "{{{
-  let name     = 'rtorrentP' .. a:type
-  let limit    = s:state.nested[a:type]
-  let contains = a:contains + (limit > 1 ? [name] : [])
+  let limit = s:state.nested[a:type]
+  let name = $'rtorrentP{a:type}'
+
   for nest in rtorrent#nestrange(a:type)
-    let lvl  = get(nest, a:type, 1)
-    let next = extend(copy(nest), {a:type: lvl + 1})
-    call s:mkRegionWith(rtorrent#nested(nest, name), #{
-          \ options: #{contained: 1, keepend: 1, extend: 1, transparent: 0, fold: g:folding_parens && lvl == 1 },
-          \ contains: rtorrent#nestedGroups(next, copy(contains)),
-          \ patterns: [
-          \    #{excludenl: 1, end: '$'},
-          \    #{matchgroup: $'{name}Delimiter{lvl}', start: a:start, end: a:end},
-          \    #{skip: '\\\_.'},
-          \ ]})
+    let lvl = get(nest, a:type, 1)
+    let inner = nest->copy()->extend({a:type: lvl + 1})
+    let settings = #{
+          \  contains:
+          \    a:contains
+          \    + (limit > 1 ? [name] : []),
+          \  patterns: [
+          \    #{ excludenl: 1, end: '$'}, #{
+          \       matchgroup: $'{name}Delimiter{lvl}',
+          \       start: a:start,
+          \       end: a:end,
+          \       skip: '\\\_.',
+          \    },
+          \  ],
+          \  options: #{
+          \    contained: 1,
+          \    transparent: 0,
+          \    keepend: 1,
+          \    extend: 1,
+          \    fold: $'{a:type}{lvl}' =~ rtorrent#config#get('syntax_nested_folding_enable'),
+          \  },
+          \}
+
+    " See mkNestedStrings
+    let settings.contains = rtorrent#nestedGroups(inner, settings.contains)
+
+    call s:mkRegionWith(rtorrent#nested(nest, name), settings)
   endfor
 endfunction"}}}
-function! s:mkNestedStrings(base, args = {}) abort                       "{{{
-  for nest in rtorrent#nestrange('S')
-    let lvl = get(nest, 'S')
-    let delim = printf('\\\{%i}"', (1 << lvl - 1) - 1)
-    " Alternative end patterns: EOF without line-continuation, outer string(s) end (no closing delimiter)
-    let pats = [#{excludenl: 1, end: '$'}] " End EOL pattern
-    let pats += range(1, lvl-1)->map({_,i -> #{end: [printf('\\\{%i}"', (1 << i-1)-1), 'me=s-1']}})
-    let pats += [#{matchgroup: rtorrent#GetProp(lvl, a:args, 'matchgroup', ''), start: delim, end: delim}] " actual string's start & end
-    let pats += [#{skip: printf('\\\{%i}\_.', (1 << lvl) - 1)}] " skip pattern
-    call s:mkRegionWith(rtorrent#nested(nest, a:base), #{
-          \ options: get(a:args, 'options', {}),
-          \ contains: rtorrent#nestedGroups(extend(nest, #{S: lvl + 1}), rtorrent#GetProp(lvl, a:args, 'contains', [])),
-          \ patterns: pats})
-  endfor
-endfunction"}}}
+
 function! s:escN(n) abort                                                "{{{
   return a:n <= 0 ? '' : a:n == 1 ? '\\' : $'\\\{{{a:n}}}'
 endfunction "}}}
+
 function! s:mkCommands(cmds) abort                                       "{{{
-  let groups = {}
-  for nest in rtorrent#nestrange()
-    let groups[rtorrent#nested(nest)] = {}
-  endfor
+  let items = []
+  let grouped = {}
   for cmd in a:cmds
-    for [prefix, group] in s:mkCommandArgs(cmd)->items()
-      let groups[prefix][group] = get(groups[prefix], group, []) + [cmd]
+    let it = #{args:[], cmd:cmd}
+    for x in get(cmd, 'args', [])
+      let argopts = type(x) == v:t_string ? #{contains:[x]} : type(x) == v:t_list ? #{contains: x} : x
+      let argopts['contains'] = sort(get(argopts, 'contains', []) + ['@rtorrentArgumentList'])->uniq()
+      let it.args += [argopts]
     endfor
+    let it['group'] = get(it.cmd, 'group', '')
+    let items += [it]
+    let grouped[it.group] = get(grouped, it.group, {})->extend({get(it.cmd,'id',get(it.cmd,'pattern')): it})
   endfor
+
+  let s:state['cmd_groups'] = grouped
+
   for nest in rtorrent#nestrange()
-    let prefix       = rtorrent#nested(nest)
-    let prefixGroups = groups[prefix]
-    let keysOrder    = [$'{prefix}Args1']
-    for name in prefixGroups->keys()
-      if name !=# keysOrder[0]
-        let keysOrder += [name]
+    let prefix = rtorrent#nested(nest)
+    for it in items
+      let [nextgroup ; _] = s:mkArgs(prefix, nest, it.args)
+      let common = 'contained skipwhite nextgroup=' .. nextgroup
+      if !get(it.cmd, 'regex')
+        exe 'syn keyword' $'{prefix}Command{it.group}Eq' common it.cmd.pattern
+        exe 'syn keyword' $'{prefix}DollarCommand'       common it.cmd.pattern
+      else
+        exe 'syn match'   $'{prefix}Command{it.group}Eq' common $'+\<{it.cmd.pattern}\>+ display transparent contains=rtorrentMethodKnownName'
+        exe 'syn match'   $'{prefix}DollarCommand'       common $'+\<{it.cmd.pattern}\>+ display'
       endif
     endfor
-    for nextgroup in keysOrder
-      let common = 'contained skipwhite nextgroup=' .. nextgroup
-      for cmd in prefixGroups[nextgroup]
-        let group = get(cmd, 'group', '')
-        if !get(cmd, 'regex', 0)
-          exe 'syn keyword' $'{prefix}Command{group}Eq' common cmd.pattern
-          exe 'syn keyword' $'{prefix}CommandDollarEq'  common cmd.pattern
-        else
-          exe 'syn match'   $'{prefix}Command{group}Eq' common $'+\<{cmd.pattern}\>+ display transparent contains=rtorrentMethodKnownName'
-          exe 'syn match'   $'{prefix}CommandDollarEq'  common $'+\<{cmd.pattern}\>+ display'
-        endif
-      endfor
+    " Default highlight links for grouped commands
+    for grp in grouped->keys()
+      exe 'hi def link' $'{prefix}Command{grp}Eq' $'rtorrentCommand{grp}'
     endfor
   endfor
-endfunction"}}}
-function! s:mkCommandArgs(opts) abort                                    "{{{
-  let args = []
-  for x in get(a:opts, 'args', [])
-    let opts = type(x) == v:t_string ? #{contains:[x]} : type(x) == v:t_list ? #{contains: x} : x
-    let opts['contains'] = (get(opts, 'contains', []) + ['@rtorrentArgumentList'])->sort()->uniq()
-    let args += [opts]
+  for grp in grouped->keys()
+    exe 'hi def link' $'rtorrentCommand{grp}' 'rtorrentMethodKnownName'
   endfor
-  let res = {}
-  for nest in rtorrent#nestrange()
-    let res[rtorrent#nested(nest)] = s:mkArgs(nest, args)
-  endfor
-  return res
 endfunction"}}}
-function! s:mkArgs(nest, args) abort                                     "{{{
-  let prefix = rtorrent#nested(a:nest)
-  let name   = s:state.lookupArgCache(prefix, a:args)
-  if !empty(name)
-    return name
+
+function! s:restoreCachedSyntax(it) abort                                "{{{
+  if exists('s:loaded_groups[a:it.name]')
+    return
   endif
-  let name      = s:state.putArgCache(prefix, a:args)
-  let next      = a:args[1:]
-  let opts      = get(a:args, 0, {})
+  for name in reverse(a:it.needed)
+    if exists('s:loaded_groups[name]')
+      continue
+    endif
+    let cached = s:state.lookupSynCache(name)
+    if !empty(cached)
+      exe cached.script
+      let s:loaded_groups[name] = 1
+      let b:rtorrent_syntax_cache_hits += 1
+    else
+      throw 'Error: expected to find in cache but did not: ' .. name
+    endif
+  endfor
+  exe a:it.script
+  let s:loaded_groups[a:it.name] = 1
+  let b:rtorrent_syntax_cache_hits += 1
+endfunction "}}}
+
+function! s:mkArgs(prefix, nest, args) abort                             "{{{
+  let prefix = rtorrent#nested(a:nest)
+  let cached = s:state.lookupArgCache(prefix, a:args)
+  let name   = get(cached, 'name')
+  if get(cached, 'found')
+    call s:restoreCachedSyntax(cached)
+    return [name] + cached.needed
+  endif
+  let s:loaded_groups[name] = 1
   let strLevel  = get(a:nest, 'S', 1)
+  let opts      = get(a:args, 0, {})
   let repeat    = get(opts, 'repeat', v:false)
-  let contains  = get(opts, 'contains', [])
+  let next      = a:args[1:]
+  let nextArgs = []
+  if !repeat && !empty(next)
+    let nextArgs = s:mkArgs(a:prefix, a:nest, next)
+  endif
+  let nextgroup = repeat ? [name] : !empty(next) ? [nextArgs[0]] : []
   let semicolon = strLevel > 1 || (get(a:nest, 'P', 1) <= 1 && get(a:nest, 'D', 1) <= 1 && get(a:nest, 'F', 1) <= 1)
-  let nextgroup = (repeat ? [name] : !empty(next) ? [s:mkArgs(a:nest, next)] : []) + (semicolon ? ['rtorrentCommandEnd'] : [])
+  let nextgroup += semicolon ? ['rtorrentCommandEnd'] : []
+
   " start: "="
   " start: ","  (curly brace commas don't count as arguments)
   " end: EOL
@@ -274,17 +300,20 @@ function! s:mkArgs(nest, args) abort                                     "{{{
   let patterns += semicolon ? [#{matchgroup: 'rtorrentCommandEnd', end: [';', 'me=s-1']}] : []
   let patterns += [#{skip: s:escN((1 << strLevel) - 1) .. '\_.'}]
 
-  call s:mkRegionWith(name, #{
+  let created = s:mkRegionWith(name, #{
           \ options: #{contained: 1, keepend: 0, extend: 0, transparent: 0},
-          \ contains: rtorrent#nestedGroups(a:nest, contains),
+          \ contains: rtorrent#nestedGroups(a:nest, get(opts, 'contains', [])),
           \ nextgroup: rtorrent#nestedGroups(a:nest, nextgroup),
           \ patterns: patterns,
           \})
 
   " In case ; is the first thing that matches, argument list is over and we
   " should avoid trying any nextgrop= matches anymore
-  execute 'syn match' name '/;/' 'contained transparent extend contains=rtorrentCommandEnd'
-  return name
+  let endPAT = 'syn match ' .. name .. ' /;/ contained transparent extend contains=rtorrentCommandEnd'
+  exe endPAT
+  let created ..= "\n" .. endPAT
+  call s:state.putArgCache(name, created, nextArgs)
+  return [name] + nextArgs
 endfunction"}}}
 
 " EscapeChar (nested S)                                                   {{{1
@@ -292,16 +321,59 @@ endfunction"}}}
 "
 " Important to define before nested string patterns.
 
-for level in range(1, s:state.nested.S)
-  exe 'syn match' $'rtorrentS{level}EscapeChar +{s:escN((1<<level)-1)}\_.+ contained'
-endfor
+SynNestedS syn match rtorrent{NEST}EscapeChar contained  +`[v|s:escN((1<<{SLEVEL})-1)|]\_.+
+
+" Nested Strings                                                          {{{1
+
+function! s:mkNestedStrings(name, modifier) abort                       "{{{
+  for nest in rtorrent#nestrange('S')
+    let lvl    = get(nest, 'S')
+
+    " The nesting context within the contained string itself
+    let nestIN = extend(nest->copy(), #{S: lvl + 1})
+    let name   = rtorrent#nested(nest, a:name)
+    let delim  = printf('\\\{%i}"', (1 << lvl - 1) - 1)
+
+    let base = #{
+          \  contains:
+          "\     Contain the char escape sequences for this level and outer ones
+          \      map(range(1, lvl), {_, x -> $'rtorrentS{x}EscapeChar'}),
+          \
+          \  options: #{
+          \     contained: 1,
+          \     keepend: 1,
+          \     extend: 0,
+          "\    Enable fold when user config has a pattern that matches:
+          \     fold:  $'S{lvl}' =~ rtorrent#config#get('syntax_nested_folding_enable'),
+          \  },
+          \  patterns: [
+          "\    End pattern: EOF without line-continuation
+          \     #{excludenl: 1, end: '$'}
+          \
+          "\    Alternative end patterns outer string(s) end (no closing delimiter)
+          \ ] + range(1, lvl - 1)->map({_, i -> #{end: [printf('\\\{%i}"', (1 << i-1)-1), 'me=s-1']}})
+          \ + [#{
+          "\    Actual string's start & end + skip pattern
+          \     start: delim,
+          \     end: delim,
+          \     skip: printf('\\\{%i}\_.', (1 << lvl) - 1),
+          \     matchgroup: $'rtorrentStringDelimiter{lvl}',
+          \ }]}
+
+    let settings = a:modifier(nest, lvl, base)
+
+    " Adjust the contained syntax groups to be correct nested ones:
+    let settings.contains = rtorrent#nestedGroups(nestIN, settings.contains)
+
+    call s:mkRegionWith(name, settings)
+  endfor
+endfunction"}}}
 
 " TODO: enable: String (NoQuotes) (nested S)                              {{{1
 "
 " Strings that are not surrounded by quote delimiters.
 "
 " In e.g. list elements: "{ str1, str2, ... }"
-"
 " or method arguments: "print=(string.length, str)"
 
 "let escapeGroups = ''
@@ -322,25 +394,32 @@ endfor
 "
 " Strings (nested) that do not contain commands
 
-call s:mkNestedStrings('rtorrentString', #{
-      \ options: #{contained: 1, keepend: 1, extend: 0, fold: g:folding_strings },
-      \ matchgroup: {_, lvl -> $'rtorrentStringDelimiter{lvl}'},
-      \ contains:   {_, lvl -> ['@Spell', 'rtorrentContinueExtend', 'rtorrentString', 'rtorrentDollarCommand']
-      \   + map(range(1, lvl), {_, x -> $'rtorrentS{x}EscapeChar' })
-      \ }})
+call s:mkNestedStrings('rtorrentString', { nest, level, config -> config->extend(#{
+      \ contains: config.contains + [
+      \    '@Spell',
+      \    'rtorrentContinueExtend',
+      \    'rtorrentString',
+      \    'rtorrentBeginDollarCommand',
+      \ ],
+      \ })})
 
 " String (command / eval)                                                 {{{1
 "
 " Strings (nested) that contain statements
 
 " TODO extend?
-call s:mkNestedStrings('rtorrentStringEval', #{
-      \ options: #{contained: 1, keepend: 1, extend: 0, fold: g:folding_strings, transparent: 1},
-      \ matchgroup: {_, lvl -> $'rtorrentStringDelimiter{lvl}'},
-      \ contains:   {_, lvl -> ['@rtorrentCommandEqList', '@rtorrentObjectList', '@rtorrentArgumentList', '@rtorrentLiteral']
-      \   + map(range(1, lvl), {_, x -> $'rtorrentS{x}EscapeChar' })
-      \   + (lvl < s:state.nested.S ? ['rtorrentString'] : [])
-      \}})
+call s:mkNestedStrings('rtorrentStringEval', { nest, level, config -> config->extend(#{
+      \ options: config.options->extend(#{transparent: 1}),
+      \
+      \ contains: config.contains
+      \  + (level < s:state.nested.S ? ['rtorrentString'] : [])
+      \  + [
+      \    '@rtorrentCommandEqList',
+      \    '@rtorrentObjectList',
+      \    '@rtorrentArgumentList',
+      \    '@rtorrentLiteral',
+      \ ],
+      \ })})
 
 " "{ ... }" :: Curly braces (list) (nested S, C)                          {{{1
 
@@ -348,7 +427,11 @@ let s:parens_contain = ['@rtorrentObjectList', '@rtorrentCommandEqList']
 
 " XXX: do curlies really need these extra groups (compared to the other
 " parens)?
-call s:mkNestedParens('C', '{', '}', s:parens_contain + ['rtorrentComma', 'rtorrentString', 'rtorrentStringBare'])
+call s:mkNestedParens('C', '{', '}', s:parens_contain + [
+      \ 'rtorrentComma',
+      \ 'rtorrentString',
+      \ 'rtorrentStringBare',
+      \])
 
 " "( ... )" :: Single parens (command eval) (nested S,P)                  {{{1
 
@@ -356,8 +439,8 @@ call s:mkNestedParens('P', '(', ')', s:parens_contain)
 
 " "{( ... )}" :: Function lists (nested S, F)                             {{{1
 
-" The lookahead in start= is to avoid matching (some instances of) "{(...), ...}"
-" ie. parentheses '()' nested inside braces '{}'
+" The lookahead is to prevent the region beginning in a "{(...), ...}".
+
 call s:mkNestedParens('F', '\%#=1{(\ze\v%(\_[^()]*\)[^}])@500!', ')}', s:parens_contain)
 
 " "(( ... ))" :: Double parentheses (deferred cmd)                        {{{1
@@ -365,15 +448,16 @@ call s:mkNestedParens('F', '\%#=1{(\ze\v%(\_[^()]*\)[^}])@500!', ')}', s:parens_
 call s:mkNestedParens('D', '\%#=1((\ze\v%(\_[^()]*\)[^)])@500!', '))', s:parens_contain)
 
 " ArgumentList (cluster)                                                  {{{1
-" syntax groups that all method arguments may always
-" contain, reardless of type-specific configuration.
+"
+" syntax groups that all method arguments may always contain, reardless of
+" type-specific configuration.
 
 SynNested  syn cluster rtorrentArgumentList
       \ contains=@rtorrentLiteral
       \ contains=rtorrentContinueExpand
       \ contains=rtorrentPD,rtorrentPP,rtorrentPF,rtorrentPC
       \ contains=rtorrentEscapeChar
-      \ contains=rtorrentDollarCommand
+      \ contains=rtorrentBeginDollarCommand
 
 SynNestedS syn cluster rtorrentS{NEXTLEVEL}ArgumentList add=rtorrentS{SLEVEL}EscapeChar
 
@@ -385,13 +469,14 @@ SynNested  syn cluster rtorrentObjectList
       \ contains=rtorrentPD,rtorrentPP,rtorrentPF,rtorrentPC
 
 " Command*List (clusters)                                                 {{{1
-SynNested  syn cluster rtorrentCommandEqList            contains=rtorrentCommandEq
-SynNested  syn cluster rtorrentCommandDollarEqList      contains=rtorrentCommandDollarEq
+" Populated below, when the method have been defined
+SynNested  syn cluster rtorrentCommandEqList          contains=NONE
+SynNested  syn cluster rtorrentDollarCommandList      contains=NONE
 
 " DollarCommand                                                           {{{1
 " "$cmd=..." :: dollar begins a command eval interpolation. Next group starts
 " method name & arguments.
-SynNested  syn match   rtorrentDollarCommand display contained +\$\s*\<+ nextgroup=@rtorrentCommandDollarEqList skipwhite
+SynNested  syn match   rtorrentBeginDollarCommand display contained +\$\s*\<+ nextgroup=@rtorrentDollarCommandList skipwhite
 
 " Known methods names and syntax                                          {{{1
 
@@ -409,7 +494,9 @@ syn match rtorrentDot         display contained +\.+
 
 " Method groups                                                           {{{1
 " Group all subgroups in one list
-SynNested syn cluster rtorrentCommandEqList add=rtorrent{NEST}Command[ABC].*Eq
+SynNested syn cluster  rtorrentCommandEqList add=rtorrent{NEST}Command.*Eq
+
+SynNested syn cluster  rtorrentDollarCommandList add=rtorrent{NEST}DollarCommand.*
 
 " Arguments: StringKey                                                    {{{1
 " keyboard key as a string
@@ -432,8 +519,6 @@ syn match   rtorrentMethodNameArg   display contained +"\h\k*"+
 " These should be defined fairly late for sufficient priority
 syn match   rtorrentEq              display contained "="
 syn match   rtorrentComma           display contained ","
-syn match   rtorrentDelimiter       display contained ","
-syn match   rtorrentDelimiter       display contained ";"
 syn match   rtorrentCommandEnd      display contained +;+
 
 " Toplevel: Statement                                                     {{{1
@@ -455,14 +540,20 @@ syn match   rtorrentContinueExtend  contained extend "\\$\n"
 
 "syn sync fromstart
 
-syn sync minlines=2 maxlines=25 linebreaks=0
+syn sync minlines=1 maxlines=50 linebreaks=0
 
 syn sync linecont +\\$+
 
 " sync point at the beginning of lines that begin a statement or are empty
 " sync at top-level statements only, for correct nested highlights
-syn sync match  rtorrentSyncTOP grouphere rtorrentStatement +\%(\\\n\)\@2<!\_^\ze\h+
-syn sync region rtorrentSyncTOP start=+\_^\h+ skip=+\\\n+ end=+\\\@<!\_$+
+
+syn sync match  rtorrentSyncTOP grouphere rtorrentStatement +^\s*\ze\h+
+syn sync match  rtorrentSyncTOP grouphere rtorrentComment   +^\s*\ze#+
+
+syn sync region rtorrentSyncTOP start=+^\s*\h+ start=+^\s*[^#]$+ skip=+\\$\n+ end=+$+
+
+syn sync match  rtorrentSyncLineClear +^$+    nextgroup=rtorrentSyncTOP,rtorrentSyncLineClear
+syn sync match  rtorrentSyncLineClear +\\$\n+ nextgroup=rtorrentSyncTOP,rtorrentSyncLineClear
 
 " Highlight                                                               {{{1
 hi def link rtorrentComment            Comment
@@ -484,16 +575,15 @@ hi def link rtorrentTypeDelimiter      Operator
 hi def link rtorrentStringKey          Character
 hi def link rtorrentEscapeChar         StringDelimiter
 
-hi def link rtorrentDollarMethod       Special
+hi def link rtorrentDollar             Special
 hi def link rtorrentMethodNameArg      Identifier
 hi def link rtorrentMethodKnownName    Keyword
 hi def link rtorrentMethodScope        Type
 hi def link rtorrentDot                Operator
-hi def link rtorrentDelimiter          Delimiter
-hi def link rtorrentComma              rtorrentDelimiter
 hi def link rtorrentEq                 Operator
-hi def link rtorrentCommandEnd         rtorrentDelimiter
-hi def link rtorrentContinue           rtorrentDelimiter
+hi def link rtorrentComma              rtorrentCommandEnd
+hi def link rtorrentCommandEnd         Delimiter
+hi def link rtorrentContinue           rtorrentEscapeChar
 hi def link rtorrentContinueExtend     rtorrentContinue
 
 " Command groups                                                          {{{2
@@ -501,10 +591,10 @@ hi def link rtorrentCommandArgument    PreProc
 
 " "cmd=..."
 " "cmd,..."
-SynNested hi def link rtorrentCommandEq       rtorrentMethodKnownName
+SynNested hi def link rtorrentCommandEq          rtorrentMethodKnownName
 " "$cmd=..."
-SynNested hi def link rtorrentCommandDollarEq rtorrentDollarMethod
-SynNested hi def link rtorrentDollarCommand   rtorrentDollarMethod
+SynNested hi def link rtorrentBeginDollarCommand rtorrentDollar
+SynNested hi def link rtorrentDollarCommand      rtorrent{NEST}BeginDollarCommand
 
 " Arguments                                                               {{{2
 SynNested hi def link rtorrent{NEST}CommandArgumentEq rtorrentCommandArgument
@@ -526,6 +616,7 @@ call rtorrent#hldefine('rtorrentPFDelimiter',     rtorrent#syntax_nested_flist_h
 
 " Set b:current_syntax                                                    {{{1
 let b:current_syntax = 'rtorrent'
+
 " Restore variables                                                       {{{1
 delcommand SynNested
 delcommand SynNestedS

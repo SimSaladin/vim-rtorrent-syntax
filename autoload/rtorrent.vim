@@ -3,14 +3,17 @@ scriptencoding utf-8
 " State
 
 "{{{ initial s:st
-let s:st = #{
-      \ cmd_defs: {},
-      \ cmd_default: {},
-      \ arg_types: {},
-      \ args_cache: {},
-      \ nested_groups: '',
-      \ nested_groups_string_only: '',
-      \ }
+if !exists('s:st')
+  let s:st = #{
+        \ cmd_defs: {},
+        \ cmd_default: {},
+        \ arg_types: {},
+        \ args_cache: {},
+        \ args_names: {},
+        \ nested_groups: '',
+        \ nested_groups_string_only: '',
+        \ }
+endif
 "}}}
 
 function! rtorrent#_get_state() abort                                    "{{{
@@ -18,10 +21,10 @@ function! rtorrent#_get_state() abort                                    "{{{
 endfunction "}}}
 
 function! rtorrent#init_syn_state() abort                                "{{{
-  let new = s:st->copy()
-  let new['nested'] = rtorrent#config#syntax_values()
-  let new['args_cache'] = {}
-  let s:st = new
+  "let new = s:st->copy()
+  let s:st['nested'] = rtorrent#config#syntax_values()
+  "let s:st['args_cache'] = {}
+  "let s:st = new
   return s:st
 endfunction "}}}
 
@@ -32,23 +35,27 @@ function! s:st.method_names() abort                                      "{{{
   return self.known_method_names
 endfunction "}}}
 
+function! s:st.lookupSynCache(name) abort                            "{{{
+  " name is with prefix
+  let res = get(self.args_cache, a:name)
+  return empty(res) ? #{found: v:false, name: a:name} :
+        \ #{name: a:name, found: v:true}->extend(res)
+endfunction
+
 function! s:st.lookupArgCache(ctx, val) abort                            "{{{
-  for [i, x] in items(get(self.args_cache, a:ctx, []))
-    let [v, n] = x
-    if v ==# a:val
-      return n
-    endif
-  endfor
-  return v:none
+  let key  = json_encode(a:val)
+  let name = get(self.args_names, key)
+  if !empty(name)
+    return self.lookupSynCache(a:ctx .. name)
+  else
+    let name = 'Args' .. (len(self.args_names) + 1)
+    let self.args_names[key] = name
+    return #{name: a:ctx .. name, ctx: a:ctx, found: v:false}
+  endif
 endfunction "}}}
 
-function! s:st.putArgCache(ctx, val) abort                               "{{{
-  if !exists('self.args_cache[a:ctx]')
-    let self.args_cache[a:ctx] = []
-  endif
-  let name = $'{a:ctx}Args{self.args_cache[a:ctx]->len() + 1}'
-  let self.args_cache[a:ctx] += [[a:val, name]]
-  return name
+function! s:st.putArgCache(name, script, needed) abort                               "{{{
+  let self.args_cache[a:name] = #{script: a:script, needed: a:needed}
 endfunction "}}}
 
 function! s:st.commands() abort                                          "{{{
@@ -58,19 +65,22 @@ endfunction "}}}
 " Configuration mgmt
 
 " Variables (defaults)                                                    {{{1
-
 function! s:define(name, default) abort                                  "{{{
   let g:{a:name} = get(g:, a:name, a:default)
 endfunction"}}}
 
-call s:define('rtorrent#methodlist_file', v:null)
-
+" syntax highlight: nesting groups                                        {{{
 call s:define('rtorrent#syntax_nested_strings', 3)
 call s:define('rtorrent#syntax_nested_braces',  2)
 call s:define('rtorrent#syntax_nested_parens',  4)
 call s:define('rtorrent#syntax_nested_dparens', 3)
 call s:define('rtorrent#syntax_nested_flist',   2)
 
+" enable folding?
+call s:define('rtorrent#syntax_nested_folding_enable', 'S[12]\|P[123]\|D[12]\|F[12]')
+"}}}
+
+" syntax highlight: colors for nested groups                              {{{
 call s:define('rtorrent#syntax_strings_highlight', [
       \ #{linksto: 'String'},
       \ #{linksto: 'Underlined'},
@@ -109,29 +119,30 @@ call s:define('rtorrent#syntax_nested_flist_hl',   [
       \ #{ctermfg: '167', guifg: '#9600D6', gui: #{bold: 1}, cterm: #{bold: 1}},
       \ #{ctermfg: '162', guifg: '#82357E', gui: #{bold: 1}, cterm: #{bold: 1}},
       \])
+"}}}
+
+call s:define('rtorrent#methodlist_file', v:null)
 "}}}1
 
 " Syntax nesting helpers
 
-function! rtorrent#hldefine(prefix, defs, limit, auto=v:none) abort                        "{{{
+function! s:nested_keys(except = '^$') abort                             "{{{
+  return rtorrent#config#syntax_values()->keys()->filter({_, x -> x =~# a:except ? v:false : v:true})
+endfunction "}}}
+
+function! rtorrent#hldefine(prefix, hllist, limit, def=v:none) abort     "{{{
   " Rotate nested delimiter colors
-  if len(a:defs) <= 1 && empty(a:auto)
+  if len(a:hllist) <= 1 && empty(a:def)
     return
   endif
   for i in range(1, a:limit)
-    if i > len(a:defs) || empty(a:defs[i - 1])
-      let def = empty(a:auto) ? #{linksto: a:prefix .. i % len(a:defs) + 1} : a:auto(i)
+    if i > len(a:hllist) || empty(a:hllist[i-1])
+      let newhl = !empty(a:def) ? a:def(i) : #{linksto: a:prefix .. i % len(a:hllist) + 1}
     else
-      let def = a:defs[i - 1]
+      let newhl = a:hllist[i - 1]
     endif
-    call hlset([#{name: a:prefix .. i}->extend(def)])
+    call hlset([#{name: a:prefix .. i}->extend(newhl)])
   endfor
-endfunction "}}}
-
-function! rtorrent#NestedSyntaxKeys(except = '^$') abort                 "{{{
-  let ks = rtorrent#config#syntax_values()->keys()
-  call filter(ks, {_, x -> x =~# a:except ? v:false : v:true})
-  return ks
 endfunction "}}}
 
 function! rtorrent#nestrange(key=v:none, S=v:true) abort                 "{{{
@@ -142,7 +153,7 @@ function! rtorrent#nestrange(key=v:none, S=v:true) abort                 "{{{
     if a:key ==# 'S'
       continue
     endif
-    for k in type(a:key) == v:t_none ? rtorrent#NestedSyntaxKeys('S') : flatten([a:key])
+    for k in type(a:key) == v:t_none ? s:nested_keys('S') : flatten([a:key])
       for v in range(2, nested[k])
         let res += [{'S': S, k: v}]
       endfor
@@ -154,7 +165,7 @@ endfunction "}}}
 function! rtorrent#nested(nest, group = '') abort                        "{{{
   let nested = rtorrent#config#syntax_values()
   let str = 'S' .. min([get(a:nest, 'S', 1), nested.S])
-  for k in rtorrent#NestedSyntaxKeys('S')
+  for k in s:nested_keys('S')
     let lvl = (get(a:nest, k, 1) - 1) % nested[k] + 1
     if lvl > 1
       let str ..= k .. lvl
@@ -167,10 +178,10 @@ function! rtorrent#nested(nest, group = '') abort                        "{{{
   endif
 endfunction "}}}
 
-function! rtorrent#nested_template(nest, xs) abort                        "{{{
+function! rtorrent#nested_template(nest, xs) abort                       "{{{
   let str = rtorrent#nested(a:nest)[8:]
   return a:xs->map({_, x -> substitute(x, '{NEST}', str, 'g')})
-endfunction
+endfunction "}}}
 
 function! rtorrent#nestedGroups(nest, xs) abort                          "{{{
   let prefix  = rtorrent#nested(a:nest)
@@ -188,9 +199,11 @@ function! rtorrent#nestedGroups(nest, xs) abort                          "{{{
 
   let lst = type(a:xs) == v:t_list ? a:xs->copy() : [a:xs]
   call map(lst, { _, v ->
-        \ (v =~# '{NEST}')
-        \ ? substitute(v, '{NEST}', prefix[8:], '') :
+        "\ huh
+        \ (v =~# '{NEST}') ? substitute(v, '{NEST}', prefix[8:], '') :
+        "\ huh
         \ (!empty(key) && v ==# $'rtorrentP{key}') ? substitute(v, 'rtorrent', prefix, '') :
+        "\ huh
         \ (v =~# $'^@\?rtorrent\%({s:st.nested_groups_string_only}\)\%(List\)\?$')
         \ ? substitute(v, 'rtorrent', prefixS, '') :
         \ (v =~# $'^@\?rtorrent\%({s:st.nested_groups}\)\%(List\)\?$')

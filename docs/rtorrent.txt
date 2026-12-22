@@ -1,4 +1,4 @@
-*rtorrent.txt* syntax and filetype plugin for rTorrent
+*rtorrent-syntax.txt* syntax and filetype plugin for rTorrent
 
 CONTENTS                                                   *rtorrent-contents*
 
@@ -54,6 +54,13 @@ VARIABLES                                                 *rtorrent-variables*
 
 *g:rtorrent#syntax_nested_{strings,braces,parens,dparens,flist}_hl*
 	Configure the highlight colors for rainbow parens & strings.
+
+*g:rtorrent#syntax_nested_folding_enable*
+	Controls whether syntax-folding of nested strings and/or parentheses
+	is enabled. It is a gegex.
+	Default: >
+
+	S[12]\|P[123]\|D[12]\|F[12]
 
 ------------------------------------------------------------------------------
 FUNCTIONS                                                   *rtorrent-methods*
