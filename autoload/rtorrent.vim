@@ -1,73 +1,9 @@
 scriptencoding utf-8
 
-" State
-
-"{{{ initial s:st
-if !exists('s:st')
-  let s:st = #{
-        \ cmd_defs: {},
-        \ cmd_default: {},
-        \ arg_types: {},
-        \ args_cache: {},
-        \ args_names: {},
-        \ nested_groups: '',
-        \ nested_groups_string_only: '',
-        \ }
-endif
-"}}}
-
-function! rtorrent#_get_state() abort                                    "{{{
-  return s:st
-endfunction "}}}
-
-function! rtorrent#init_syn_state() abort                                "{{{
-  "let new = s:st->copy()
-  let s:st['nested'] = rtorrent#config#syntax_values()
-  "let s:st['args_cache'] = {}
-  "let s:st = new
-  return s:st
-endfunction "}}}
-
-function! s:st.method_names() abort                                      "{{{
-  if empty(get(self, 'known_method_names'))
-    call rtorrent#methods#import_methodlist()
-  endif
-  return self.known_method_names
-endfunction "}}}
-
-function! s:st.lookupSynCache(name) abort                            "{{{
-  " name is with prefix
-  let res = get(self.args_cache, a:name)
-  return empty(res) ? #{found: v:false, name: a:name} :
-        \ #{name: a:name, found: v:true}->extend(res)
-endfunction
-
-function! s:st.lookupArgCache(ctx, val) abort                            "{{{
-  let key  = json_encode(a:val)
-  let name = get(self.args_names, key)
-  if !empty(name)
-    return self.lookupSynCache(a:ctx .. name)
-  else
-    let name = 'Args' .. (len(self.args_names) + 1)
-    let self.args_names[key] = name
-    return #{name: a:ctx .. name, ctx: a:ctx, found: v:false}
-  endif
-endfunction "}}}
-
-function! s:st.putArgCache(name, script, needed) abort                               "{{{
-  let self.args_cache[a:name] = #{script: a:script, needed: a:needed}
-endfunction "}}}
-
-function! s:st.commands() abort                                          "{{{
-  return [self.cmd_default] + self.cmd_defs->values()
-endfunction "}}}
-
-" Configuration mgmt
-
-" Variables (defaults)                                                    {{{1
 function! s:define(name, default) abort                                  "{{{
   let g:{a:name} = get(g:, a:name, a:default)
 endfunction"}}}
+" Variables                                                               {{{1
 
 " syntax highlight: nesting groups                                        {{{
 call s:define('rtorrent#syntax_nested_strings', 3)
@@ -124,25 +60,78 @@ call s:define('rtorrent#syntax_nested_flist_hl',   [
 call s:define('rtorrent#methodlist_file', v:null)
 "}}}1
 
+" State:
+function! rtorrent#_get_state() abort                                    "{{{
+  return s:st
+endfunction "}}}
+function! rtorrent#init_syn_state() abort                                "{{{
+  let s:st['nested'] = rtorrent#config#syntax_values()
+  return s:st
+endfunction "}}}
+
+"{{{ initial s:st
+if !exists('s:st')
+  let s:st = #{
+        \ cmd_defs: {},
+        \ cmd_default: {},
+        \ arg_types: {},
+        \ args_cache: {},
+        \ args_names: {},
+        \ args_name2val: {},
+        \ nested_groups: '',
+        \ nested_groups_string_only: '',
+        \ }
+endif
+"}}}
+function! s:st.method_names() abort                                      "{{{
+  if empty(get(self, 'known_method_names'))
+    call rtorrent#methods#import_methodlist()
+  endif
+  return self.known_method_names
+endfunction "}}}
+function! s:st.lookupSynCache(name) abort                                "{{{
+  " name is with prefix
+  let res = get(self.args_cache, a:name)
+  return empty(res) ? #{found: v:false, name: a:name} :
+        \ #{name: a:name, found: v:true}->extend(res)
+endfunction "}}}
+function! s:st.lookupArgCache(ctx, val) abort                            "{{{
+  let key  = json_encode(a:val)
+  let name = get(self.args_names, key)
+  if !empty(name)
+    return self.lookupSynCache(a:ctx .. name)
+  else
+    " Construct new, distinct unique name
+    let name = 'Args' .. len(a:val)
+    if !empty(a:val)
+      if get(a:val[0], 'repeat')
+        let name ..= 'Repeat'
+      endif
+      let name ..= substitute(get(a:val[0], 'type', 'any'), '\%(^\|[^[:alnum:]]\+\)\([[:alnum:]]*\)', '\u\1', 'g')
+    endif
+    let suf = ''
+    while exists('self.args_name2val[name .. suf]')
+      let suf = '_' .. (suf[1:] + 1)
+    endwhile
+    let name = name .. suf
+
+    let self.args_names[key] = name
+    let self.args_name2val[name] = a:val
+
+    return #{name: a:ctx .. name, ctx: a:ctx, found: v:false}
+  endif
+endfunction "}}}
+function! s:st.putArgCache(name, script, needed) abort                   "{{{
+  let self.args_cache[a:name] = #{script: a:script, needed: a:needed}
+endfunction "}}}
+function! s:st.commands() abort                                          "{{{
+  return [self.cmd_default] + self.cmd_defs->values()
+endfunction "}}}
+
 " Syntax nesting helpers
 
 function! s:nested_keys(except = '^$') abort                             "{{{
   return rtorrent#config#syntax_values()->keys()->filter({_, x -> x =~# a:except ? v:false : v:true})
-endfunction "}}}
-
-function! rtorrent#hldefine(prefix, hllist, limit, def=v:none) abort     "{{{
-  " Rotate nested delimiter colors
-  if len(a:hllist) <= 1 && empty(a:def)
-    return
-  endif
-  for i in range(1, a:limit)
-    if i > len(a:hllist) || empty(a:hllist[i-1])
-      let newhl = !empty(a:def) ? a:def(i) : #{linksto: a:prefix .. i % len(a:hllist) + 1}
-    else
-      let newhl = a:hllist[i - 1]
-    endif
-    call hlset([#{name: a:prefix .. i}->extend(newhl)])
-  endfor
 endfunction "}}}
 
 function! rtorrent#nestrange(key=v:none, S=v:true) abort                 "{{{
@@ -210,6 +199,21 @@ function! rtorrent#nestedGroups(nest, xs) abort                          "{{{
         \ ? substitute(v, 'rtorrent', prefix, '') :
         \ v })
   return lst
+endfunction "}}}
+
+function! rtorrent#hldefine(prefix, hllist, limit, def=v:none) abort     "{{{
+  " Rotate nested delimiter colors
+  if len(a:hllist) <= 1 && empty(a:def)
+    return
+  endif
+  for i in range(1, a:limit)
+    if i > len(a:hllist) || empty(a:hllist[i-1])
+      let newhl = !empty(a:def) ? a:def(i) : #{linksto: a:prefix .. i % len(a:hllist) + 1}
+    else
+      let newhl = a:hllist[i - 1]
+    endif
+    call hlset([#{name: a:prefix .. i}->extend(newhl)])
+  endfor
 endfunction "}}}
 
 " Completion

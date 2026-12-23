@@ -42,16 +42,38 @@ double = ((a, ((b, ((c, ((d, ((e, ((f, ((g, ((h)) )) )) )) )) )) )) ))
 vector = {a, {b, {c, {d, 1, 2, 3} } } }
 farray = {(f, {(g, {(h, {(i, {(j, 123)} )} )} )} )}
 
-prio  = ((a), a0, ab ((b, c), )), {(x), 1}, ((y), ((z)))
-prio2 = ((cat, a, \
-    b), x), {(cat, a, \
+prio  = {(a), a0, ab {(b, c), }}, {(x), 1}
+prio2 = {(cat, a, \
+    b), x}, {(cat, a, \
     b), x}
+
+xs = {abc, \
+    xyz, aoeu, \
+    }
 
 # 4. Method calls
 
+# 0 expected arguments
+false=;
+false = ;
+false=error ;
+# 1 argument
+string.length="foobar",foobar
+print = (string.length, a, error)
+
+do = "string.length=a, error"
+# 2 arguments
+string.replace="foo","f",baz,aoe
+string.replace=f,x,xyz\
+aoeeu
+
+# splitting by semicolon
 do = "print=a; print=b"
 print = a;b
 print = (cat, a;b, c)
+
+do = ((print,one))
+do = ((print= one))
 
 # 4.1 string arguments
 
@@ -59,10 +81,10 @@ cat=,,,,_,\\,"_","b\"..\""
 branch = "cat=xyz,\\\",bzc,\" \\\",, bb\B, 123"
 
 # string nesting inside shell inside shell
-print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", argument)
+print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", (argument))
 
 print=one\;\\\;two,"q;\;-";end
-print = "1,$ cat = foo, $foobar=bar, $cat=(cat,foobar\\\;aoe)\; END"
+print = "1","$cat=foo", $foobar=bar, $cat=(cat,foobar\\\;aoe)\; END"
 
 # 3 separet prints;
 do = "print=one;print=two\;print=three"
@@ -76,6 +98,18 @@ do = "do=\"cat=a \\\\\\\; cat=b \\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\""
 do = "do=\"cat=\\\"-\\\\\\\\;cat=b\\\";cat=\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\\\"\""
 
 # 4.2 interpolation
+
+# OK:
+print = \$string.length=run,str
+# not ok:
+print = \$string.length=run\,shouldfail
+do    = "$string.length=run,asd,"
+print = \$string.length=run\,two\,(cat\,foo\,bar)
+print = "$cat=(cat,-\,foo\,bar)"
+
+print = $cat=run
+print = "$cat=run"
+print = "$print = (cat, bar)"
 
 print = "$cat=foobar", "\$cat=string", "$cat=\"$cat=nested\"", \
     (branch, "cat=foobar"), \
@@ -157,7 +191,7 @@ method.set_key = ui.column.render, "135:1:✰ ", \
 
 # schedule
 schedule = identifier, 12, 20, ((do, \
-    ((view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}")), \
+    (( view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}" )), \
     ((view.sort, "active"))))
 schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, ((cat, 1000M))))
 
