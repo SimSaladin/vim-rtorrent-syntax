@@ -1,112 +1,123 @@
-# vim: ft=rtorrent fdm=syntax
+# vim: ft=rtorrent fdm=marker
 #
-# Testing testing TODO FIXME NOTE
+# Testing: TODO FIXME NOTE
 
-# 1. Simple values
-
+# Simple values                                                           {{{2
 number  = 1, 1024, 1.254, 50.42, -2, -5.5, -10.4
 size    = 42K, 500M, 2G
 boolean = yes, no, false, true, enable, disable
 ctrlchr = ^G, ^A
-# time / interval (dd:hh:mm:ss)
-schedule = test, 00:00, 12:12:60,   "test="
-schedule = test, 0,     1:15:45:50, "test="
-#
-print = (cat, 1234M, 123, 12K, 10G)
-network.listen.port.range.set = 64333-64666
-network.listen.port.random.set = no
+print   = (cat, 1234M, 123, 12K, 10G)
 
-# 2. String literals
-
-print = "1:\\> \"2\\\\> \\\"3\\\\\\\\> third level \\\"...\"..."
-print = "e:\f1 \"2\\\f2\\\x>2\" 1 \"2\\\"3\\\\\\\3_\\\\\\\3\\\"\""
-print = "n:\\", "\\\\", "\\\\\\"
-print = "n:\"2\" 1 \\\"1\" 2 \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
-cat = {"1\"2\\\\2\\\\\\\"2\\\"3\\\\\\\?3\\\\\\\\\\\\\\\"3\\\"2\"1"}
-# end unmatched nested quotes
-cat = {"1\"2", "1"}
-cat = {"1\"2\\\"3", "1"}
-cat = {"\"\\\\_\\\\\\\"_\\\"_\\\\\\\?_\\\\\\\\\\\\\\\" ", "\"\\\"", ""}
-
-print = \(, \), foobar\((aoeu , \)), \{, \}, \({, 0
-print = "foobar, \"2,\\\\", \\\"3\\\"\""
-do = "print=\"2 \\\( inner \\\"_\""
-do = "do=\"print=s3\""
-do = "d.hash=a\\,b"
-d.hash = a\,b
-
-# 3. Braces & parentheses
-
+# Braces & parentheses                                                    {{{1
+# Rainbow nesting                                                         {{{2
 single = (a, b, c, (b, (c, (d, (e, a, b)))))
 double = ((a, ((b, ((c, ((d, ((e, ((f, ((g, ((h)) )) )) )) )) )) )) ))
 vector = {a, {b, {c, {d, 1, 2, 3} } } }
 farray = {(f, {(g, {(h, {(i, {(j, 123)} )} )} )} )}
 
+# Function list vs. list + eval                                           {{{2
 prio  = {(a), a0, ab {(b, c), }}, {(x), 1}
 prio2 = {(cat, a, \
     b), x}, {(cat, a, \
     b), x}
 
-xs = {abc, \
-    xyz, aoeu, \
-    }
+# Multiline lists and commands                                            {{{2
+xs = { \
+    abc, \
+    xyz, { (aoeu), \
+        ((foobar)), \
+        }, \
+    aoeu \
+ }
+print = \
+  ((cat, {}, " \
+    foobarbaz\
+    " \
+  ))
 
-# 4. Method calls
+# String literals                                                         {{{1
+# Rainbow nesting (string-in-string)                                      {{{2
+print = "1:\\> \"2\\\\> \\\"3\\\\\\\\> third level \\\"...\"..."
+print = "e:\f1 \"2\\\f2\\\x>2\" 1 \"2\\\"3\\\\\\\3_\\\\\\\3\\\"\""
+print = "n:\"2\" 1 \\\"1\" 2 \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
+cat   = {"1\"2\\\\2\\\\\\\"2\\\"3\\\\\\\?3\\\\\\\\\\\\\\\"3\\\"2\"1"}
 
-# 0 expected arguments
-false=;
-false = ;
-false=error ;
-# 1 argument
-string.length="foobar",foobar
-print = (string.length, a, error)
+# Ending unmatched nested quotes within the container string:             {{{2
+cat = {"1\"2", "1"}
+cat = {"1\"2\\\"3", "1"}
+cat = {"\"\\\\_\\\\\\\"_\\\"_\\\\\\\?_\\\\\\\\\\\\\\\" ", "\"\\\"", ""}
 
-do = "string.length=a, error"
-# 2 arguments
-string.replace="foo","f",baz,aoe
-string.replace=f,x,xyz\
-aoeeu
-
-# splitting by semicolon
-do = "print=a; print=b"
-print = a;b
-print = (cat, a;b, c)
-
-do = ((print,one))
-do = ((print= one))
-
-# 4.1 string arguments
-
-cat=,,,,_,\\,"_","b\"..\""
 branch = "cat=xyz,\\\",bzc,\" \\\",, bb\B, 123"
 
-# string nesting inside shell inside shell
-print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", (argument))
+# Escaping special characters:                                            {{{2
+print = "n:\\", "\\\\", "\\\\\\"
+print = \(, \), foobar\((aoeu , \)), \{, \}, \({, 0
+print = "foobar, \"2,\\\\", \\\"3\\\"\""
+do = "print=\"2 \\\( inner \\\"_\""
 
-print=one\;\\\;two,"q;\;-";end
-print = "1","$cat=foo", $foobar=bar, $cat=(cat,foobar\\\;aoe)\; END"
-
-# 3 separet prints;
-do = "print=one;print=two\;print=three"
-# One single print "one;two"
-do = "print=one\\\;two,\"\x \\\;3\""
-do = "print=one\\;two"
-
+# More backslash escapes                                                  {{{2
 # should not split the cats:
 do = "cat=abcd \\\; cat = hello \\\; cat=c \\\\\\; cat=c"
 do = "do=\"cat=a \\\\\\\; cat=b \\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\""
 do = "do=\"cat=\\\"-\\\\\\\\;cat=b\\\";cat=\\\\; cat=c \\\\\\; cat=c \\\\\\\; cat=c\\\"\""
+# Methods and parameters                                                  {{{1
+# 0 expected arguments                                                    {{{2
+false=;
+false = ;
+false=error ;
 
-# 4.2 interpolation
+# exactly 1 expected argument                                             {{{2
+string.length="foobar",foobar
+print = (string.length, a, error)
+do = "string.length=a, error"
+
+# exactly 2 arguments                                                     {{{2
+string.replace="foo","f",baz,aoe
+string.replace=f,x,xyz\
+
+# Empty string is valid string input                                      {{{2
+cat=,,,,_,\\,"_","b\"..\""
+
+# splitting by semicolon                                                  {{{2
+# XXX: not sure how consistent this is...
+do = "print=a; print=b"
+print = a;b
+print = (cat, a;b, c)
+
+# Escaping the comma:                                                     {{{2
+d.hash = a\,b
+do     = "d.hash=a\\,b"
+
+# Escaping the semicolon                                                  {{{2
+
+print = one\;\\\;two,"q;\;-";end
+
+# 3 separet prints;
+do = "print=one;print=two\;print=three"
+
+# One single print "one;two"
+do = "print=one\\\;two,\"\x \\\;3\""
+do = "print=one\\;two"
+
+# comma vs equal                                                          {{{2
+do = {(((print,one)), ((print=one)))}
+
+# command (eval) strings                                                  {{{2
+# Nesting command strings (no $-interpolation)
+do = "do=\"print=s3\""
+
+# Interpolation: dollar character in strings                              {{{2
+print = "1","$cat=foo", $foobar=bar, $cat=(cat,foobar\\\;aoe)\; END"
 
 # OK:
 print = \$string.length=run,str
-# not ok:
+# Not OK:
 print = \$string.length=run\,shouldfail
 do    = "$string.length=run,asd,"
 print = \$string.length=run\,two\,(cat\,foo\,bar)
-print = "$cat=(cat,-\,foo\,bar)"
 
+print = "$cat=(cat,-\,foo\,bar)"
 print = $cat=run
 print = "$cat=run"
 print = "$print = (cat, bar)"
@@ -116,22 +127,29 @@ print = "$cat=foobar", "\$cat=string", "$cat=\"$cat=nested\"", \
     ((do, "branch = \"string.equals=$xyz=\""))
 print = "$do=\"cat=two,(cat,\\\"hello\\\")\""
 
-# 4.3 builtin methods
+# important that the "$d.complete=" does not extend beyond the list!
+schedule = identifier, 12, 20, ((do, \
+    (( view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}" )), \
+    ((view.sort, "active"))))
 
+# Shell string case study                                                 {{{2
+# string nesting inside shell inside shell
+print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", (argument))
+
+# builtin commands                                                        {{{1
+# if=                                                                     {{{2
 if = (value, 0), (then), (else)
 if = $value = 0, (then), (else)
-math.avg = 1, 2, { 3, 4, 5 }
-
+# do=                                                                     {{{2
 do = \
     (bat)
 
-print = \
-  ((cat, {}, " \
-    foobarbaz\
-    " \
-  ))
+# math.*: takes numbers, strings and lists thereof                        {{{2
+math.avg = 1, 2, { 3, 4, 5 }
 
-# branch
+# branch                                                                  {{{2
+branch = string.equals=123, ""
+
 branch = "string.equals=$ui.current_view=, ratio, stopped", \
     "ui.column.show=922", "ui.column.hide=922"
 
@@ -141,28 +159,29 @@ branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")),
             \"ui.column.show=922\", ui.column.hide=922" \
     ))
 
-branch = string.equals=123, ""
 foo = asdf, ((do, "branch = \"orucoehur=xyz\", \"print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = orucoehur=xyz, print=(cat,foobar)\""))
 foo = asdf, ((do, "branch = \"branch = \\\"orucoehur=xyz\\\", ((print, (cat,foobar)))\""))
 
-# Method names and types
+# execute.*                                                               {{{2
+execute.nothrow = sh, -c, "foobar", bazy
+# lua.execute                                                             {{{2
+lua.execute = foobar.baz
 
-method.set_key = event.download.erased, rm_files, \
-    {(branch, ((d.custom, incomplete)), ((execute.throw, rm, -rf, --, (d.base_path) )) )}
+# view.filter.*                                                           {{{2
+view.filter = indemand, ((d.is_open))
+view.filter_on = string, "foobar\"xyz,\"  baz", string
 
-# insert value
+# method insert value                                                     {{{2
 method.insert = value, value|const, 1
-#
 method.insert.value = foobar, 12452
 
-# insert string
+# method insert string                                                    {{{2
 method.insert = "quoted", string, "branch=(pyro.extended), ((log.messages))"
 method.insert = foobar,   string|simple, ((if,))
-#
 method.insert.string = foobar, 12452
 
-# simple
+# method insert simple                                                    {{{2
 method.insert = foobar, simple, {(foo), false}
 method.insert = foobar, simple, "foobar="
 method.insert = foobar, simple, "branch={false}, print="
@@ -176,32 +195,31 @@ method.insert = bar, simple|private, \
             \" -daystart \\\"xyzbrfgc\\\"-type f -name '*.\", (argument.0), \"'\",\
             \" -mtime +\", (argument.1),\
             \" -exec nice \", (argument.2), \" '{}' ';'\""
-
-#
 method.insert.simple = import, ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
-method.insert.simple = import, \
 
-# multi/rlookup
+# method multi/rlookup                                                    {{{2
 method.insert = multi, simple|const|private|multi, ((foobar))
 method.insert = pyro.log_rotate, multi|rlookup|static, "$foo="
 
-# set_key
+# method set_key                                                          {{{2
 method.set_key = ui.column.render, "135:1:✰ ", \
     ((string.map, ((cat, ((d.priority)))), {0, "✖ "}, {1, "⇣ "}, {2, "  "}, {3, "⇡ "}))
+method.set_key = event.download.erased, rm_files, \
+    {(branch, ((d.custom, incomplete)), ((execute.throw, rm, -rf, --, (d.base_path) )) )}
 
-# schedule
-schedule = identifier, 12, 20, ((do, \
-    (( view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}" )), \
-    ((view.sort, "active"))))
-schedule = low_diskspace, 15, 60, ((close_low_diskspace.normal, ((cat, 1000M))))
+# set options                                                             {{{2
+network.listen.port.range.set = 64333-64666
+network.listen.port.random.set = no
 
-# execute.*
-execute.nothrow = sh, -c, "foobar", bazy
+# schedule (time + interval)                                              {{{2
+#
+# time:     hh:mm, hh:mm:ss, or just integer (seconds)
+# interval: one of the formats for time or: dd:hh:mm:ss
 
-# lua.execute
-lua.execute = foobar.baz
-
-# Keys
+schedule = test, 00:00, 12:12:60,   "test="
+schedule = test, 0,     1:15:45:50, "test="
+# Misc. extras                                                            {{{1
+# binding pyro keys                                                       {{{2
 pyro.bind_key = char, & ! ~ ] | [, ""
 pyro.bind_key = char,),
 pyro.bind_key = char, }, x
@@ -216,10 +234,7 @@ pyro.bind_key = qctrl, "^G",
 pyro.bind_key = qoct, "2000",
 pyro.bind_key = qcharE, "\x\\",
 
-# view.filter.*
-view.filter = indemand, ((d.is_open))
-view.filter_on = string, "foobar\"xyz,\"  baz", string
-
+# long branch                                                             {{{2
 branch = (cat), {(do, \
     ((method.set_key = pyro.print_help, !10handbook, ((print, ((cat, \
         "rTorrent Handbook            http://rtorrent-docs.readthedocs.io/")))))), \

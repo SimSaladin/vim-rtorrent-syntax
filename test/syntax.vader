@@ -1,0 +1,43 @@
+Given rtorrent (Numbers):
+  cat= 0, -1
+  cat= 42M, 10G, 1254k
+  cat= "5M", "20G", "1254k"
+  network.listen.port.range.set = 64333-64666
+  network.listen.port.random.set = no
+
+Execute (Number assertions):
+  AssertEqual SyntaxOf('0'), 'rtorrentNumber'
+  AssertEqual SyntaxOf('-1'), 'rtorrentNumber'
+  AssertEqual SyntaxOf('42M'), 'rtorrentSize'
+  AssertEqual SyntaxOf('10\zsG'), 'rtorrentUnit'
+  AssertEqual SyntaxOf('1254\zsk'), 'rtorrentUnit'
+  AssertEqual SyntaxOf('5\zsM'), 'rtorrentString'
+
+Given rtorrent (ctrl chars):
+  cat = ^G, ^A, "^@"
+
+Execute (assertions):
+  AssertEqual SyntaxOf('\^G'), 'rtorrentCtrl'
+  AssertEqual SyntaxOf('\^@'), 'rtorrentCtrl'
+  AssertEqual SyntaxOf('"'), 'rtorrentString'
+
+Given rtorrent (Strings):
+  print = this, one, splits
+  print = "this, other, not!"
+
+Execute (Integer assertions):
+  AssertEqual SyntaxOf('this'), 'rtorrentString'
+  AssertEqual SyntaxOf(', other'), 'rtorrentString'
+
+Given rtorrent (set settings):
+Execute (assertions):
+  AssertEqual SyntaxOf('no'), 'rtorrentBool'
+
+Given rtorrent ():
+Execute (assertions):
+
+Given rtorrent ():
+Execute (assertions):
+
+#Given rtorrent ():
+#Execute (assertions):
