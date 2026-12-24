@@ -14,28 +14,28 @@ function! rtorrent#methods#add(id, opts, defaults=s:common) abort        "{{{
   "   regex : bool - is pattern a regex (default keyword)
   " Arguments:
   "   object with keys [type OR contains, repeat bool]
-  let base = empty(a:defaults) ? {} : copy(a:defaults)
-  call extend(base, type(a:opts) == v:t_list ? #{args: a:opts} : a:opts)
-  let base['pattern'] = get(base, 'pattern', a:id)
+  let base = type(a:opts) == v:t_list ? #{args: a:opts} : a:opts
+  call extend(base, a:defaults, 'keep')
+  call extend(base, #{pattern: a:id, _origId: a:id}, 'keep')
   " validate arguments list
   call map(base.args, {_, x -> s:validateMethodArg(x)})
   " treat the pattern (id) as wildcard if it appears so and regex is not
   " defined. Expand it and add every possible name separately.
-  if !get(base, 'regex') && base.pattern =~# '{'
-    for name in expand(base.pattern, 1, 1)
-      let s:st.cmd_defs[name] = base->copy()->extend(#{pattern: name, id: name, _origId: a:id})
-    endfor
-  elseif a:id ==# '_'
+  if a:id ==# '_'
     let s:st.cmd_default = base
+  elseif !get(base, 'regex') && base.pattern =~# '{'
+    for name in expand(base.pattern, 1, 1)
+      let s:st.cmd_defs[name] = extendnew(base, #{pattern: name, id: name})
+    endfor
   else
     let s:st.cmd_defs[a:id] = base
   endif
 endfunction "}}}
 
-function! rtorrent#methods#add_all(commands, common={}) abort            "{{{
+function! rtorrent#methods#add_all(commands) abort                       "{{{
   " Methods: add a bunch of methods given as a dict.
   for [k, v] in items(a:commands)
-    call rtorrent#methods#add(k, a:common->copy()->extend(type(v) == v:t_dict ? v : #{args: v}))
+    call rtorrent#methods#add(k, type(v) == v:t_dict ? v : #{args: v})
   endfor
 endfunction "}}}
 
@@ -43,12 +43,6 @@ function! rtorrent#methods#type(id, contains, repeat=v:none) abort       "{{{
   " Define methods for the config.
   " Type: Method arguments info for syntax etc.
   call s:type(a:id, a:contains, {}, a:repeat)
-endfunction "}}}
-
-function! rtorrent#methods#load() abort                                  "{{{
-  " Load configured methods for use.
-  call rtorrent#methods#import_methodlist()
-  return v:true
 endfunction "}}}
 
 function! rtorrent#methods#import_methodlist(file=v:none) abort          "{{{
@@ -75,9 +69,7 @@ function! s:type(id, contains, opts={}, repeat=v:false) abort            "{{{
   if type(a:contains) == v:t_dict
     let s:st.arg_types[a:id] = a:contains
   else
-    let type = #{contains: a:contains, repeat: a:repeat, options: a:opts}
-    let s:st.arg_types[a:id] = type
-    return type
+    let s:st.arg_types[a:id] = #{contains: a:contains, repeat: a:repeat, options: a:opts}
   endif
 endfunction "}}}
 function! s:methodgroup(group) abort                                     "{{{
@@ -96,39 +88,40 @@ function! s:validateMethodArg(x) abort                                   "{{{
       throw $'Error: no type configuration for type: {t}'
     endif
     let x['contains'] = get(x,'contains',[]) + get(c, 'contains', [])
+    let x['options'] = get(x, 'options', {})->extend(get(c, 'options'))
     if !exists('x.repeat') && get(c, 'repeat', v:false)
       let x['repeat'] = get(c, 'repeat')
     endif
-    let x['options'] = get(x, 'options', {})->extend(get(c, 'options'))
   endfor
-  eval x['contains']->sort()->uniq()
+  eval x.contains->sort()->uniq()
   return x
 endfunction "}}}
 
 " Defaults:
+
 " Types (default)                                                         {{{1
-" Default When Unspecified: type for any unspecified argument.{{{
+" Default When Unspecified: type for any unspecified argument.            {{{
 call s:type('default', ['@rtorrentLiteral'])
 "}}}
-" Primitive:{{{
+" Primitive:                                                              {{{
 " A value aka a number (integer)
 call s:type('int', ['rtorrentNumber'])
 " Booleans are returned as int 0/1 in RPC
-let s:bool = s:type('bool', ['rtorrentBool'])
+call s:type('bool', ['rtorrentBool'])
 " String literal; may or may not be surrounded by string separators e.g: "..."
-let s:str = s:type('str', ['rtorrentString'], #{highlight: 'rtorrentString'})
+call s:type('str', ['rtorrentString'], #{highlight: 'rtorrentString'})
 " Evaluatable command, typed as a string
-let s:cmd = s:type('cmd', ['rtorrentStringEval', '@rtorrentCommandEqList'])
+call s:type('cmd', ['rtorrentStringEval', '@rtorrentCommandEqList'])
 "}}}
-" Primitive Repeating:{{{
+" Primitive Repeating:                                                    {{{
 " Remaining allowed arguments are zero or more strings.
-call s:type('booleans', copy(s:bool)->extend(#{repeat: v:true}))
+call s:type('booleans', ['rtorrentBool'], {}, v:true)
 " Remaining allowed arguments are zero or more strings.
-call s:type('strings', copy(s:str)->extend(#{repeat: v:true}))
+call s:type('strings', ['rtorrentString'], #{highlight: 'rtorrentString'}, v:true)
 " Remaining allowed arguments are zero or more commands (as strings).
-call s:type('cmds', copy(s:cmd)->extend(#{repeat: v:true}))
+call s:type('cmds', ['rtorrentStringEval', '@rtorrentCommandEqList'], {}, v:true)
 "}}}
-" For Specific Methods:{{{
+" For Specific Methods:                                                   {{{
 " Time and time interval for e.g. "schedule="
 call s:type('time', ['rtorrentTime', 'rtorrentNumber'])
 call s:type('interval', ['rtorrentInterval', 'rtorrentNumber'])
@@ -137,11 +130,12 @@ call s:type('method_name', ['rtorrentMethodNameArg'])
 " Method type, e.g. method.insert
 call s:type('method_type', ['rtorrentType', 'rtorrentTypeDelimiter'])
 "}}}
-" Pyroscope Only:{{{
+" Pyroscope Only:                                                         {{{
 " String argument that is a keyboard key reference, e.g. "&", "^G", "0123", "...", etc.
 call s:type('bind_key', ['rtorrentCtrlChar', 'rtorrentOctalKey', 'rtorrentEscapeChar', 'rtorrentStringKey'])
 "}}}
 "}}}1
+
 " Methods (default)                                                       {{{1
 " The '_' catch-all for otherwise unrecognized methods.                   {{{
 call s:methodgroup('default')

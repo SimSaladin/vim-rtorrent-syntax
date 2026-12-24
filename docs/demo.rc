@@ -1,4 +1,4 @@
-# vim: ft=rtorrent fdm=marker
+G vim: ft=rtorrent fdm=marker
 #
 # Testing: TODO FIXME NOTE
 
@@ -26,7 +26,7 @@ prio2 = {(cat, a, \
 xs = { \
     abc, \
     xyz, { (aoeu), \
-        ((foobar)), \
+ j      ((foobar)), \
         }, \
     aoeu \
  }

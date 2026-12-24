@@ -1,9 +1,9 @@
 scriptencoding utf-8
 
+" Variables                                                               {{{1
 function! s:define(name, default) abort                                  "{{{
   let g:{a:name} = get(g:, a:name, a:default)
 endfunction"}}}
-" Variables                                                               {{{1
 
 " syntax highlight: nesting groups                                        {{{
 call s:define('rtorrent#syntax_nested_strings', 3)
@@ -62,10 +62,9 @@ call s:define('rtorrent#methodlist_file', v:null)
 
 " State:
 function! rtorrent#_get_state() abort                                    "{{{
-  return s:st
-endfunction "}}}
-function! rtorrent#init_syn_state() abort                                "{{{
-  let s:st['nested'] = rtorrent#config#syntax_values()
+  if !exists('s:st.nested')
+    let s:st['nested'] = rtorrent#config#syntax_values()
+  endif
   return s:st
 endfunction "}}}
 
@@ -83,18 +82,21 @@ if !exists('s:st')
         \ }
 endif
 "}}}
+
 function! s:st.method_names() abort                                      "{{{
   if empty(get(self, 'known_method_names'))
     call rtorrent#methods#import_methodlist()
   endif
   return self.known_method_names
 endfunction "}}}
+
 function! s:st.lookupSynCache(name) abort                                "{{{
   " name is with prefix
   let res = get(self.args_cache, a:name)
   return empty(res) ? #{found: v:false, name: a:name} :
         \ #{name: a:name, found: v:true}->extend(res)
 endfunction "}}}
+
 function! s:st.lookupArgCache(ctx, val) abort                            "{{{
   let key  = json_encode(a:val)
   let name = get(self.args_names, key)
@@ -104,28 +106,55 @@ function! s:st.lookupArgCache(ctx, val) abort                            "{{{
     " Construct new, distinct unique name
     let name = 'Args' .. len(a:val)
     if !empty(a:val)
-      if get(a:val[0], 'repeat')
-        let name ..= 'Repeat'
-      endif
-      let name ..= substitute(get(a:val[0], 'type', 'any'), '\%(^\|[^[:alnum:]]\+\)\([[:alnum:]]*\)', '\u\1', 'g')
+      let name ..= (get(a:val[0], 'repeat') ? 'Repeat' : '')
+            \ .. substitute(get(a:val[0], 'type', 'any'), '\%(^\|[^[:alnum:]]\+\)\([[:alnum:]]*\)', '\u\1', 'g')
     endif
+
     let suf = ''
     while exists('self.args_name2val[name .. suf]')
       let suf = '_' .. (suf[1:] + 1)
     endwhile
-    let name = name .. suf
-
+    let name ..= suf
     let self.args_names[key] = name
     let self.args_name2val[name] = a:val
-
     return #{name: a:ctx .. name, ctx: a:ctx, found: v:false}
   endif
 endfunction "}}}
+
 function! s:st.putArgCache(name, script, needed) abort                   "{{{
   let self.args_cache[a:name] = #{script: a:script, needed: a:needed}
 endfunction "}}}
+
 function! s:st.commands() abort                                          "{{{
-  return [self.cmd_default] + self.cmd_defs->values()
+  if exists('self.cmd_items')
+    return self.cmd_items
+  endif
+  let items  = []
+  let groups = {}
+  let defs   = [self.cmd_default] + self.cmd_defs->values()
+  for cmd in defs
+    let it = #{args:[], cmd:cmd, group: get(cmd, 'group', '')}
+
+    " NOTE: Always appends the ArgumentList cluster to each argument!
+    for x in get(cmd, 'args', [])
+      let argopts = type(x) == v:t_string ? #{contains:[x]} : type(x) == v:t_list ? #{contains: x} : x
+      let argopts['contains'] = sort(get(argopts, 'contains', []) + ['@rtorrentArgumentList'])->uniq()
+      let it.args += [argopts]
+    endfor
+
+    if !exists('groups[it.group]')
+      let groups[it.group] = {}
+    endif
+
+    let id = get(it.cmd, 'id', get(it.cmd, 'pattern'))
+    let groups[it.group][id] = it
+
+    let items += [it]
+  endfor
+  let self['cmd_groups'] = groups
+  let self['cmd_items'] = items
+  lockvar self.cmd_items
+  return items
 endfunction "}}}
 
 " Syntax nesting helpers
@@ -134,15 +163,16 @@ function! s:nested_keys(except = '^$') abort                             "{{{
   return rtorrent#config#syntax_values()->keys()->filter({_, x -> x =~# a:except ? v:false : v:true})
 endfunction "}}}
 
-function! rtorrent#nestrange(key=v:none, S=v:true) abort                 "{{{
+function! rtorrent#nestrange(key=v:none) abort                 "{{{
   let nested = rtorrent#config#syntax_values()
   let res = []
-  for S in a:S ? range(1, nested.S) : [1]
+  let keysRange = type(a:key) == v:t_none ? s:nested_keys('S') : flatten([a:key])
+  for S in range(1, nested.S)
     let res += [#{S: S}]
-    if a:key ==# 'S'
+    if keysRange ==# ['S']
       continue
     endif
-    for k in type(a:key) == v:t_none ? s:nested_keys('S') : flatten([a:key])
+    for k in keysRange
       for v in range(2, nested[k])
         let res += [{'S': S, k: v}]
       endfor
@@ -206,18 +236,14 @@ function! rtorrent#hldefine(prefix, hllist, limit, def=v:none) abort     "{{{
   if len(a:hllist) <= 1 && empty(a:def)
     return
   endif
-  for i in range(1, a:limit)
-    if i > len(a:hllist) || empty(a:hllist[i-1])
-      let newhl = !empty(a:def) ? a:def(i) : #{linksto: a:prefix .. i % len(a:hllist) + 1}
-    else
-      let newhl = a:hllist[i - 1]
-    endif
-    call hlset([#{name: a:prefix .. i}->extend(newhl)])
-  endfor
+  call hlset(range(1, a:limit)->map({_,i ->
+        \ extend(#{name: a:prefix .. i},
+        \ (exists('a:hllist[i-1]') && !empty(a:hllist[i-1])) ? a:hllist[i-1] :
+        \ !empty(a:def) ? a:def(i) : #{linksto: a:prefix .. i % len(a:hllist) + 1}
+        \ )}))
 endfunction "}}}
 
 " Completion
-
 function! rtorrent#omnifunc(findstart, base) abort                       "{{{
   if a:findstart
     " locate the start of the word
@@ -248,18 +274,5 @@ function! rtorrent#omnifunc(findstart, base) abort                       "{{{
       endif
     endfor
     return res
-  endif
-endfunction "}}}
-
-" Generic helpers
-
-function! rtorrent#GetProp(self, obj, key, def) abort                    "{{{
-  let X = get(a:obj, a:key, a:def)
-  if type(X) == v:t_func
-    return call(X, [a:obj, a:self])
-  elseif type(a:def) == v:t_list
-      return type(X) == v:t_list ? X : type(X) == v:t_none ? [] : [X]
-  else
-    return X
   endif
 endfunction "}}}

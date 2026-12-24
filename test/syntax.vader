@@ -2,8 +2,6 @@ Given rtorrent (Numbers):
   cat= 0, -1
   cat= 42M, 10G, 1254k
   cat= "5M", "20G", "1254k"
-  network.listen.port.range.set = 64333-64666
-  network.listen.port.random.set = no
 
 Execute (Number assertions):
   AssertEqual SyntaxOf('0'), 'rtorrentNumber'
@@ -21,6 +19,14 @@ Execute (assertions):
   AssertEqual SyntaxOf('\^@'), 'rtorrentCtrl'
   AssertEqual SyntaxOf('"'), 'rtorrentString'
 
+Given rtorrent (booleans):
+  and = yes, no, false, true, enable, disable
+  or = { 1, 2, 10 }
+
+Execute (Boolean assertions):
+  AssertEqual SyntaxOf('yes'), 'rtorrentBool'
+  AssertEqual SyntaxOf('10'), 'FIXME'
+
 Given rtorrent (Strings):
   print = this, one, splits
   print = "this, other, not!"
@@ -29,15 +35,294 @@ Execute (Integer assertions):
   AssertEqual SyntaxOf('this'), 'rtorrentString'
   AssertEqual SyntaxOf(', other'), 'rtorrentString'
 
-Given rtorrent (set settings):
-Execute (assertions):
-  AssertEqual SyntaxOf('no'), 'rtorrentBool'
+Given rtorrent (Rainbow braces and parentheses):
+  # Rainbow nesting
+  single = (a, b, c, (b, (c, (d, (e, a, b)))))
+  double = ((a, ((b, ((c, ((d, ((e, ((f, ((g, ((h)) )) )) )) )) )) )) ))
+  vector = {a, {b, {c, {d, 1, 2, 3} } } }
+  farray = {(f, {(g, {(h, {(i, {(j, 123)} )} )} )} )}
 
-Given rtorrent ():
 Execute (assertions):
+  AssertEqual SyntaxOf('(('), 'rtorrentParen1'
+# TODO fix this
 
-Given rtorrent ():
+Given rtorrent (Function list vs. list + eval):
+  prio  = {(a), a0, ab {(b, c), }}, {(x), 1}
+  prio2 = {(cat, a, \
+      b), x}, {(cat, a, \
+      b), x}
+
 Execute (assertions):
+  TODO fix this
 
-#Given rtorrent ():
-#Execute (assertions):
+Given rtorrent (Multiline lists and commands):
+  xs = { \
+      abc, \
+      xyz, { (aoeu), \
+          ((foobar)), \
+          }, \
+      aoeu \
+   }
+  print = \
+    ((cat, {}, " \
+      foobarbaz\
+      " \
+    ))
+
+Execute (assertions):
+  TODO
+
+Given rtorrent (Nest strings give rainbow):
+  print = "1:\\> \"2\\\\> \\\"3\\\\\\\\> third level \\\"...\"..."
+  print = "e:\f1 \"2\\\f2\\\x>2\" 1 \"2\\\"3\\\\\\\3_\\\\\\\3\\\"\""
+  print = "n:\"2\" 1 \\\"1\" 2 \\\\\"_\" . \"_\\\\\" . \"\\\\\\\\\""
+  cat   = {"1\"2\\\\2\\\\\\\"2\\\"3\\\\\\\?3\\\\\\\\\\\\\\\"3\\\"2\"1"}
+
+Execute (assertions):
+  TODO
+
+Given rtorrent (Nested string literals may end without proper end of region):
+  # Ending unmatched nested quotes within the container string:
+  cat = {"1\"2", "1"}
+  cat = {"1\"2\\\"3", "1"}
+  cat = {"\"\\\\_\\\\\\\"_\\\"_\\\\\\\?_\\\\\\\\\\\\\\\" ", "\"\\\"", ""}
+  branch = "cat=xyz,\\\",bzc,\" \\\",, bb\B, 123"
+
+Execute (assertions):
+  TODO
+
+Given rtorrent (Char Escape: the mixed lot):
+  print = "n:\\", "\\\\", "\\\\\\"
+  print = \(, \), foobar\((aoeu , \)), \{, \}, \({, 0
+  print = "foobar, \"2,\\\\", \\\"3\\\"\""
+  do = "print=\"2 \\\( inner \\\"_\""
+
+Execute (assertions):
+  TODO
+
+Given rtorrent (Commands that take ero positional params):
+  # 0 expected arguments                                                    {{{2
+  false=;
+  false = ;
+  false=error ;
+  cat=(argument.0), ((argument.0,fail))
+
+Execute (assertions):
+  TODO
+
+Given rtorrent (Methods taking fixed number of arguments > 0):
+  # exactly 1 expected argument                                             {{{2
+  string.length="foobar",foobar
+  print = (string.length, a, error)
+  do = "string.length=a, error"
+
+  # exactly 2 arguments                                                     {{{2
+  string.replace="foo","f",baz,aoe
+  string.replace=f,x,xyz\
+
+Execute (assertions):
+  TODO
+
+Given rtorrent (Empty string is valid input):
+  # Empty string is valid string input                                      {{{2
+  cat=,,,,_,\\,"_","b\"..\""
+Execute (assertions):
+  TODO
+
+Given rtorrent (Command splitting: semicolon):
+  # splitting by semicolon                                                  {{{2
+  # XXX: not sure how consistent this is...
+  do = "print=a; print=b"
+  print = a;b
+  print = (cat, a;b, c)
+Execute (assertions):
+  TODO
+
+Given rtorrent (Char Escapes: the Comma):
+  # Escaping the comma:                                                     {{{2
+  d.hash = a\,b
+  do     = "d.hash=a\\,b"
+Execute (assertions):
+  TODO
+
+Given rtorrent (Char Escapes: the Semicolon):
+  # Escaping the semicolon                                                  {{{2
+
+  print = one\;\\\;two,"q;\;-";end
+
+  # 3 separet prints;
+  do = "print=one;print=two\;print=three"
+
+  # One single print "one;two"
+  do = "print=one\\\;two,\"\x \\\;3\""
+  do = "print=one\\;two"
+Execute (assertions):
+  TODO
+
+Given rtorrent (Parens comma and equals):
+  # comma vs equal                                                          {{{2
+  do = {(((print,one)), ((print=one)))}
+Execute (assertions):
+  TODO
+
+Given rtorrent (Nesting of command (eval) strings):
+  # Nesting command strings (no $-interpolation)
+  do = "do=\"print=s3\""
+Execute (assertions):
+  TODO
+
+Given rtorrent (Interpolation: dollar character in strings):
+  print = "1","$cat=foo", $foobar=bar, $cat=(cat,foobar\\\;aoe)\; END"
+  # OK:
+  print = \$string.length=run,str
+  # Not OK:
+  print = \$string.length=run\,shouldfail
+  do    = "$string.length=run,asd,"
+  print = \$string.length=run\,two\,(cat\,foo\,bar)
+
+  print = "$cat=(cat,-\,foo\,bar)"
+  print = $cat=run
+  print = "$cat=run"
+  print = "$print = (cat, bar)"
+
+  print = "$cat=foobar", "\$cat=string", "$cat=\"$cat=nested\"", \
+      (branch, "cat=foobar"), \
+      ((do, "branch = \"string.equals=$xyz=\""))
+  print = "$do=\"cat=two,(cat,\\\"hello\\\")\""
+
+  # important that the "$d.complete=" does not extend beyond the list!
+  schedule = identifier, 12, 20, ((do, \
+      (( view.filter, "active", "or={d.up.rate=,d.down.rate=,not=$d.complete=}" )), \
+      ((view.sort, "active"))))
+Execute (assertions):
+  TODO
+
+Given rtorrent (Shell command string case study):
+  # string nesting inside shell inside shell
+  print = (execute.system_capture, "echo \"$(printf %s\\n \"$1\")\" xyz", (argument))
+Execute (assertions):
+  TODO
+
+Given rtorrent (Built-in commands and the kitchen sink):
+  # builtin commands                                                        {{{1
+  # if=                                                                     {{{2
+  if = (value, 0), (then), (else)
+  if = $value = 0, (then), (else)
+  # do=                                                                     {{{2
+  do = \
+      (bat)
+
+  # math.*: takes numbers, strings and lists thereof                        {{{2
+  math.avg = 1, 2, { 3, 4, 5 }
+
+  # branch                                                                  {{{2
+  branch = string.equals=123, ""
+
+  branch = "string.equals=$ui.current_view=, ratio, stopped", \
+      "ui.column.show=922", "ui.column.hide=922"
+
+  branch = (and, (system.has, "string.equals="), (system.has, "ui.column.hide=")), \
+      ((method.set_key, event.view.show, ~ratio_toggle, \
+          "branch = \"string.equals=$ui.current_view=, ratio, stopped\", \
+              \"ui.column.show=922\", ui.column.hide=922" \
+      ))
+
+  foo = asdf, ((do, "branch = \"orucoehur=xyz\", \"print=(cat,foobar)\""))
+  foo = asdf, ((do, "branch = \"branch = orucoehur=xyz, print=(cat,foobar)\""))
+  foo = asdf, ((do, "branch = \"branch = \\\"orucoehur=xyz\\\", ((print, (cat,foobar)))\""))
+
+  # execute.*                                                               {{{2
+  execute.nothrow = sh, -c, "foobar", bazy
+  # lua.execute                                                             {{{2
+  lua.execute = foobar.baz
+
+  # view.filter.*                                                           {{{2
+  view.filter = indemand, ((d.is_open))
+  view.filter_on = string, "foobar\"xyz,\"  baz", string
+
+  # method insert value                                                     {{{2
+  method.insert = value, value|const, 1
+  method.insert.value = foobar, 12452
+
+  # method insert string                                                    {{{2
+  method.insert = "quoted", string, "branch=(pyro.extended), ((log.messages))"
+  method.insert = foobar,   string|simple, ((if,))
+  method.insert.string = foobar, 12452
+
+  # method insert simple                                                    {{{2
+  method.insert = foobar, simple, {(foo), false}
+  method.insert = foobar, simple, "foobar="
+  method.insert = foobar, simple, "branch={false}, print="
+  method.insert = foobar, simple, "or={x=,y=,d.foo=}, \
+    "print="
+  method.insert = multiline, \
+    simple|const|private|multi, \
+    ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
+  method.insert = bar, simple|private, \
+       "cat = \"find \", (cfg.logs), \
+              \" -daystart \\\"xyzbrfgc\\\"-type f -name '*.\", (argument.0), \"'\",\
+              \" -mtime +\", (argument.1),\
+              \" -exec nice \", (argument.2), \" '{}' ';'\""
+  method.insert.simple = import, ((if, ((os.path.readable, ((argument.0)))), ((try_import, ((argument.0))))))
+
+  # method multi/rlookup                                                    {{{2
+  method.insert = multi, simple|const|private|multi, ((foobar))
+  method.insert = pyro.log_rotate, multi|rlookup|static, "$foo="
+
+  # method set_key                                                          {{{2
+  method.set_key = ui.column.render, "135:1:✰ ", \
+      ((string.map, ((cat, ((d.priority)))), {0, "✖ "}, {1, "⇣ "}, {2, "  "}, {3, "⇡ "}))
+  method.set_key = event.download.erased, rm_files, \
+      {(branch, ((d.custom, incomplete)), ((execute.throw, rm, -rf, --, (d.base_path) )) )}
+
+  # set options                                                             {{{2
+  network.listen.port.range.set = 64333-64666
+  network.listen.port.random.set = no
+
+  # schedule (time + interval)                                              {{{2
+  #
+  # time:     hh:mm, hh:mm:ss, or just integer (seconds)
+  # interval: one of the formats for time or: dd:hh:mm:ss
+
+  schedule = test, 00:00, 12:12:60,   "test="
+  schedule = test, 0,     1:15:45:50, "test="
+  # Misc. extras                                                            {{{1
+  # binding pyro keys                                                       {{{2
+  pyro.bind_key = char, & ! ~ ] | [, ""
+  pyro.bind_key = char,),
+  pyro.bind_key = char, }, x
+  pyro.bind_key = ctrl, ^G ^@,
+  pyro.bind_key = oct, 2000,
+  pyro.bind_key = charE, \,,
+  pyro.bind_key = charE, \\,
+  pyro.bind_key = charE, \",
+  pyro.bind_key = charE, \(,
+  pyro.bind_key = qchar, "#",
+  pyro.bind_key = qctrl, "^G",
+  pyro.bind_key = qoct, "2000",
+  pyro.bind_key = qcharE, "\x\\",
+
+  # long branch                                                             {{{2
+  branch = (cat), {(do, \
+      ((method.set_key = pyro.print_help, !10handbook, ((print, ((cat, \
+          "rTorrent Handbook            http://rtorrent-docs.readthedocs.io/")))))), \
+      ((method.set_key = pyro.print_help, !10wiki, ((print, ((cat, \
+          "rTorrent Wiki                https://github.com/rakshasa/rtorrent/wiki")))))), \
+      ((method.set_key = pyro.print_help, !20pyrocore, ((print, ((cat, \
+          "pyrocore Manual (rtcontrol)  https://pyrocore.readthedocs.io/")))))), \
+      ((do, \
+          "pyro.view.collapsed.toggle = active", \
+          "pyro.view.collapsed.toggle = complete", \
+          "pyro.view.collapsed.toggle = hashing", \
+          "pyro.view.collapsed.toggle = incomplete", \
+          "pyro.view.collapsed.toggle = leeching", \
+          "pyro.view.collapsed.toggle = main", \
+          "pyro.view.collapsed.toggle = name", \
+          "pyro.view.collapsed.toggle = seeding", \
+          "pyro.view.collapsed.toggle = started", \
+          "pyro.view.collapsed.toggle = stopped" \
+          )), \
+      )}
+
+Execute (assertions):
+  TODO
